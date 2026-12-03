@@ -11,6 +11,8 @@ import {
   Gavel,
   HeartPulse,
   Home,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Play,
   RefreshCw,
@@ -22,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { isFullscreenSupported } from '../utils/fullscreen';
 import {
   MatchState,
   MatchTerminationReason,
@@ -106,6 +109,8 @@ interface PauseMenuModalProps {
   ) => void;
   onIncrementShuttle: () => void;
   onEndMatchToSetup: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
@@ -118,6 +123,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onOpenRestartSync,
   onLogPauseEvent,
   onEndMatchToSetup,
+  isFullscreen = false,
+  onToggleFullscreen,
 }) => {
   const { t, tList } = useI18n();
   const activeDraft: PauseDraftState = draft ?? {
@@ -862,7 +869,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <ChevronRight className="h-4 w-4 text-emerald-300/75 shrink-0" />
               </button>
 
-              {/* Utility Row + Discrete Export JSON */}
+              {/* Utility Row + Fullscreen Toggle + Discrete Export JSON */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/70 pt-2">
                 <button
                   type="button"
@@ -873,14 +880,37 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   {t('pauseModal.setup')}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => exportMatchAsJSON(matchState)}
-                  className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  {t('common.exportJson')}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {isFullscreenSupported() && onToggleFullscreen && (
+                    <button
+                      type="button"
+                      onClick={onToggleFullscreen}
+                      className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                        isFullscreen
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                          : 'border-emerald-800/70 text-emerald-100/80 hover:bg-emerald-950'
+                      }`}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
+                      {isFullscreen
+                        ? t('pauseModal.exitFullscreen')
+                        : t('pauseModal.enterFullscreen')}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => exportMatchAsJSON(matchState)}
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {t('common.exportJson')}
+                  </button>
+                </div>
               </div>
             </div>
           )}

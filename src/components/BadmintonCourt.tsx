@@ -95,8 +95,9 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   // Track exact container size so court always adapts to device orientation & fills 100%
   useEffect(() => {
     const updateSize = () => {
-      if (containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
+      const target = svgRef.current ?? containerRef.current;
+      if (target) {
+        const rect = target.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           setViewport({ width: rect.width, height: rect.height });
           return;
@@ -108,9 +109,10 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     updateSize();
 
     let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+    if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => updateSize());
-      ro.observe(containerRef.current);
+      if (svgRef.current) ro.observe(svgRef.current);
+      if (containerRef.current) ro.observe(containerRef.current);
     }
     window.addEventListener('resize', updateSize);
     window.addEventListener('orientationchange', updateSize);
@@ -440,6 +442,17 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     if (isModalOpen) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
+    const svgRect = svgRef.current?.getBoundingClientRect();
+    if (
+      svgRect &&
+      (e.clientX < svgRect.left ||
+        e.clientX > svgRect.right ||
+        e.clientY < svgRect.top ||
+        e.clientY > svgRect.bottom)
+    ) {
+      return;
+    }
+
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -608,7 +621,13 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   return (
     <div
       ref={containerRef}
-      className="court-touch-surface relative h-dvh w-screen overflow-hidden bg-[#06221B]"
+      className="court-touch-surface fixed inset-0 overflow-hidden bg-[#06221B]"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}

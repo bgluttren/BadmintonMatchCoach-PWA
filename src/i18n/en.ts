@@ -184,6 +184,8 @@ export const en = {
     undoLastRally: 'Undo Last Rally',
     setup: 'Setup',
     resumeCourt: 'Resume Court',
+    enterFullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit Fullscreen',
     pauseDurationLabel: 'Pause Time',
     restRemainingLabel: 'Rest Remaining',
     restOverLabel: 'Rest Expired',
@@ -395,7 +397,8 @@ export const en = {
     iosStep1End: 'button in the Safari toolbar.',
     iosStep2: '2. Scroll down and tap',
     iosStep2Bold: 'Add to Home Screen',
-    iosStep2End: 'for full-screen offline court tracking.',
+    iosStep2End: 'to hide Safari’s bottom buttons and track offline in full screen.',
+    iosBottomBarTip: 'Tip: To also lock iPhone’s bottom swipe bar during matches, enable Guided Access in iOS Settings → Accessibility.',
     offlineBadge: 'Offline Mode · Saved locally',
   },
   breakout: {

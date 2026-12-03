@@ -39,6 +39,11 @@ import {
 } from './utils/bwfEngine';
 import { detectInAppBrowser } from './utils/inAppBrowser';
 import {
+  exitImmersiveFullscreen,
+  isInFullscreen,
+  requestImmersiveFullscreen,
+} from './utils/fullscreen';
+import {
   ActiveSessionState,
   archiveMatch,
   clearActiveMatch,
@@ -114,8 +119,65 @@ export default function App() {
     useState<MatchState | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   const handleCloseSplash = useCallback(() => setShowSplash(false), []);
+  const [isFullscreen, setIsFullscreen] = useState(() => isInFullscreen());
+  const fullscreenOptOutRef = useRef(false);
 
   const rallySaveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(isInFullscreen());
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
+
+  // Keep screen awake during an active match on the court
+  const isCourtActive =
+    session.viewMode === 'court' &&
+    !!session.matchState &&
+    !session.matchState.matchWinner;
+  useEffect(() => {
+    if (!isCourtActive) return;
+    type WakeLockSentinelLike = { release?: () => Promise<void> };
+    const navWithWakeLock = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    };
+    if (!navWithWakeLock.wakeLock) return;
+
+    let sentinel: WakeLockSentinelLike | null = null;
+    let released = false;
+
+    const acquire = async () => {
+      try {
+        if (document.visibilityState === 'visible' && !released) {
+          sentinel = await navWithWakeLock.wakeLock!.request('screen');
+        }
+      } catch {
+        // Wake lock unavailable or denied
+      }
+    };
+
+    void acquire();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void acquire();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      released = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (sentinel?.release) {
+        void sentinel.release().catch(() => {});
+      }
+    };
+  }, [isCourtActive]);
 
   // Hydrate from IndexedDB & request persistent storage when running in real browser/PWA
   useEffect(() => {
@@ -230,6 +292,8 @@ export default function App() {
 
   const handleStartMatch = useCallback(
     (config: MatchConfig) => {
+      fullscreenOptOutRef.current = false;
+      void requestImmersiveFullscreen();
       const initialMatch = createInitialMatchState(config);
       commitSession(() => ({
         viewMode: 'court',
@@ -248,6 +312,8 @@ export default function App() {
   );
 
   const handleResumeMatch = useCallback(() => {
+    fullscreenOptOutRef.current = false;
+    void requestImmersiveFullscreen();
     commitSession((prev) => {
       if (!prev.matchState) return prev;
       return {
@@ -288,6 +354,9 @@ export default function App() {
   }, [commitSession]);
 
   const handleResumeUnchangedFromRestart = useCallback(() => {
+    if (!fullscreenOptOutRef.current) {
+      void requestImmersiveFullscreen();
+    }
     commitSession((prev) => ({
       ...prev,
       activeModal: 'none',
@@ -318,6 +387,9 @@ export default function App() {
       note?: string;
       toastTypeLabel?: string;
     }) => {
+      if (!fullscreenOptOutRef.current) {
+        void requestImmersiveFullscreen();
+      }
       commitSession((prev) => {
         if (!prev.matchState) return prev;
         const syncedMatch = applyManualMatchSync(prev.matchState, params);
@@ -573,12 +645,25 @@ export default function App() {
   );
 
   const handleClosePauseMenu = useCallback(() => {
+    if (!fullscreenOptOutRef.current) {
+      void requestImmersiveFullscreen();
+    }
     commitSession((prev) => ({
       ...prev,
       activeModal: 'none',
       pauseDraft: null,
     }));
   }, [commitSession]);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (isInFullscreen()) {
+      fullscreenOptOutRef.current = true;
+      void exitImmersiveFullscreen();
+    } else {
+      fullscreenOptOutRef.current = false;
+      void requestImmersiveFullscreen();
+    }
+  }, []);
 
   const handleOpenAnalyse = useCallback(() => {
     commitSession((prev) => ({
@@ -677,6 +762,9 @@ export default function App() {
         };
       }
     ) => {
+      if (options?.closePauseMenu && !fullscreenOptOutRef.current) {
+        void requestImmersiveFullscreen();
+      }
       commitSession((prev) => {
         if (!prev.matchState) return prev;
         const nextShuttlesUsed = options?.incrementShuttle
@@ -768,6 +856,8 @@ export default function App() {
   }, [commitSession]);
 
   const handleEndMatchToSetup = useCallback(() => {
+    fullscreenOptOutRef.current = false;
+    void exitImmersiveFullscreen();
     commitSession((prev) => {
       if (prev.matchState && prev.matchState.rallies.length > 0) {
         archiveMatch(prev.matchState);
@@ -870,6 +960,8 @@ export default function App() {
             onLogPauseEvent={handleLogPauseEvent}
             onIncrementShuttle={handleIncrementShuttle}
             onEndMatchToSetup={handleEndMatchToSetup}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
           />
 
           <RestartSyncModal

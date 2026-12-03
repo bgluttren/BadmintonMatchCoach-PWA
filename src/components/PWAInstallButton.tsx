@@ -52,6 +52,9 @@ export const PWAInstallButton: React.FC = () => {
                 <strong className="text-white">{t('pwa.iosStep2Bold')}</strong>{' '}
                 {t('pwa.iosStep2End')}
               </p>
+              <p className="mt-3 rounded-xl border border-emerald-800/60 bg-[#061814] px-3 py-2 text-xs leading-relaxed text-emerald-200/80">
+                {t('pwa.iosBottomBarTip')}
+              </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}

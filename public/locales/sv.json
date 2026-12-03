@@ -185,6 +185,8 @@
     "undoLastRally": "Ångra senaste duell",
     "setup": "Inställningar",
     "resumeCourt": "Tillbaka till banan",
+    "enterFullscreen": "Helskärm",
+    "exitFullscreen": "Avsluta helskärm",
     "pauseDurationLabel": "Paustid",
     "restRemainingLabel": "Kvar på vilan",
     "restOverLabel": "Vilan slut",
@@ -393,7 +395,8 @@
     "iosStep1End": "i Safaris verktygsfält.",
     "iosStep2": "2. Skrolla ned och tryck på",
     "iosStep2Bold": "Lägg till på hemskärmen",
-    "iosStep2End": "för helskärms- och offlineläge.",
+    "iosStep2End": "för att dölja Safaris nedre knapprad och köra i helskärm offline.",
+    "iosBottomBarTip": "Tips: Vill du även låsa iPhones nedre sveplist under match kan du aktivera Guidad åtkomst i iOS Inställningar → Hjälpmedel.",
     "offlineBadge": "Offlineläge · Sparat lokalt"
   },
   "breakout": {

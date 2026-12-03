@@ -5,9 +5,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   return {
-    base: '/BGL/Badminton/',
+    base: command === 'build' ? '/BGL/Badminton/' : '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -32,7 +32,8 @@ export default defineConfig(() => {
           description: 'Eyes-free real-time badminton match tracking and tactical shot analysis PWA for Singles and Doubles.',
           theme_color: '#072D24',
           background_color: '#051A15',
-          display: 'standalone',
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'portrait',
           prefer_related_applications: false,
           start_url: '/BGL/Badminton/?v=6',
