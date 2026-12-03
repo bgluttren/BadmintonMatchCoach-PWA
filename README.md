@@ -26,7 +26,7 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 - **Toss & Starting Lineup**:
   - Choose first serving side and swap starting court ends.
   - Assign right/left service box occupants at `0–0` in Doubles with a live **Starting Court Preview**.
-- **Setup Draft & Match Archive**: Persists in-progress setup forms automatically and archives up to **20 recent matches** in `localStorage`.
+- **Setup Draft & Match Archive**: Persists in-progress setup forms automatically, shows an **Adjust / Sync** + **Resume Match** banner for any match in progress, and archives up to **20 recent matches** in `localStorage` and `IndexedDB`.
 
 ### 2. Full-Screen Eyes-Free Court Interface (4+ Taps/Sec)
 - **100% Responsive Orientation**: Automatically renders an official **1340 cm × 610 cm** BWF court horizontally in landscape and rotated 90° clockwise in portrait, with aspect-ratio-compensated upright typography and shot markers.
@@ -55,6 +55,7 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 - **Automatic Interval Countdown & Live Timers**: When an official mid-game or between-game interval is reached, the Pause Menu opens automatically with a **countdown rest timer** (showing remaining rest time + progress bar and overtime indicator if exceeded, plus a **Change of Ends** indicator). For manual pauses, it displays a live count-up **Pause Timer** from the latest rally's landing point alongside **Match Time** (`MM:SS` / `H:MM:SS`).
 - **Multi-Select Pause Reasons (`Other` Default)**: **Court Cleaning** and **Shuttle Change** (`+1 shuttle`) can be toggled simultaneously during the same stoppage (and combined with official **BWF Intervals**). If no specific reason is selected on manual pauses, **Other** (`Annat`) is active by default with an optional note field.
 - **Umpire Call & Video Call Reviews**: Log umpire rulings (`Service Fault Called`, `Line Judge Overrule`, `Yellow Card`, `Red Card`, `Black Card / Disqualified`, `Medical / Injury Stoppage`, `Walkover (WO)`, `General Intervention`) and video challenge verdicts (combining any active shuttle/cleaning toggles and full pause duration). Warnings, cards, medical stoppages, Walkover (WO), and Black Card rulings prompt for the specific player involved; WO and Black Card immediately end the match in favor of the opposing side (with undo support).
+- **Adjust Score, Ends & Server (Manual Sync)**: Accessible anytime from the Pause Menu to update the current game and score (plus completed game scores), apply a **Change of Ends at any score** (for example when a forgotten side switch is discovered mid-set), and update who serves next (including Doubles server & receiving-partner box assignment on an interactive mini-court).
 - **Swipe Back to Undo Opening**: Swiping back (or pressing `Escape`) in the Pause Menu steps back from a subview or closes the Pause Menu without logging a pause event, immediately returning to the court.
 - **Analyse Round-Trip**: Opening **Analyse** from the Pause Menu and closing it returns directly to the Pause Menu with the running pause timer and selected reasons preserved.
 
@@ -62,19 +63,22 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 - **KPI Overview**: Total rallies, average shots per rally, average rally duration, backhand/deception counts, shuttles used, and ghost shots.
 - **Interactive Shuttle Placement Map**:
   - Filter finishing shots by **who struck the last shot** using actual **player/team names** (`All Shots`, individual players in Singles, or Teams + individual players in Doubles) and by outcome (`ALL`, `IN`, `OUT`, `FAULT`), with per-player outcome counts to highlight strengths and errors.
-  - Displays player/team names directly on each court half and the active selection on the court mat.
+  - Always preserves each player/team's **initial Setup court side** (normalizing shots from later sets or mid-set side switches onto their starting halves as if no side switches occurred).
   - Draws **origin-to-landing trajectory lines** (`○ Hit from → ● Landing` with directional arrows) showing where each finishing shot was struck and where it landed, plus an **All Strokes** toggle.
 - **Finishing Shot Distribution & Set Progression**:
   - Breakdown across all 7 shot types, grouped into **Standard**, **Backhand**, and **Deception** per shot type with `All / Standard / Backhand / Deception` filter tabs and per-side **Won (`✓`) / Error (`✗`)** counts.
   - Game-by-game score progression list.
-- **Complete Rally & Pause Timeline**:
-  - Chronological list at the bottom of the Analysis view (filterable by game and sortable chronological / newest-first) showing all rallies interleaved with logged **Pause** events—including shot count, duration, resulting score, outcome, winner name, deciding shot (with Backhand/Deception & hitter), and pause reasons/durations/notes.
+- **Score Progression & Heat Graph**:
+  - Continuous full-match **dual score progression curves** (`Side A` in emerald vs `Side B` in amber) with shaded lead gaps so you immediately see pull-aways, comebacks, and crossovers across all sets, paired with a **point-by-point momentum heat strip**, exact **lead changes**, **momentum shifts**, longest runs per side, vertical **set-transition** divider lines (`G2`, `G3`, ...), and **mid-game interval** markers (`11 pts`) in every set, plus tap/hover rally inspection.
+- **Complete Rally, Pause & Side-Switch Timeline + Interactive Point Replay**:
+  - Chronological list at the bottom of the Analysis view (filterable by game and sortable chronological / newest-first) showing all rallies interleaved with logged **Pause** events, **Change of Ends** markers (both automatic BWF set/deciding-set switches and interval switches), and **Match Sync** rows (distinct cyan badge showing exact before/after score or game transitions, side switches, next server, receiver swaps, and optional notes)—alongside shot count, duration, resulting score, outcome, winner name, deciding shot (with Backhand/Deception & hitter), and pause reasons/durations/notes.
+  - Tapping any rally (or clicking **Replay** from the Score Heat Graph) opens an interactive **Point Replay** view showing numbered on-court shot markers (`1..N`, with ghost icons for inferred ghost shots), 3D shuttle trajectories across the BWF court with the exact ends used during that rally, step-by-step and multi-speed playback controls (**Play Replay**, **Play×5**, **Play×10**), and previous/next rally navigation.
 - **Export JSON**: Downloads a structured `.json` match report containing match config (including `tournamentName`, `courtName`, `umpireName`, `discipline`, `ageCategory`, and `categoryCode`), score summary, full rally/shot coordinates, and pause events.
 
 ### 6. In-App Browser Breakout, IndexedDB & Offline PWA
 - **Meta / WhatsApp Browser Breakout**: Automatically detects embedded in-app browsers (Facebook, Instagram, Messenger, Threads, WhatsApp, TikTok, Snapchat, LinkedIn, LINE, Android WebView, iOS WKWebView) and guides users to open in their device's main browser (via Android `intent://` link or one-tap **Copy Link** + Safari/Chrome instructions) so IndexedDB data isn't trapped and the app can be installed as a PWA.
 - **IndexedDB + Persistent Storage**: Mirrors active sessions, rally drafts, and archived matches to `IndexedDB` (`BadmintonMatchCoachDB`) alongside fast synchronous `localStorage` caching, and requests `navigator.storage.persist()` in full browsers.
-- **Zero-Loss Recovery**: Automatically restores the exact view (`court` or `setup`), in-progress rally shots, undo/redo stacks, open modals (`Result`, `Pause`, `Analyse`), and running timers on app restart after a phone call, OS suspension, or crash.
+- **Zero-Loss Recovery & Restart Sync View**: Automatically restores the exact view (`court` or `setup`), in-progress rally shots, undo/redo stacks, and archived state on app restart after a phone call, OS suspension, or crash. When an active match is restored on court, the **Restart / Match Sync** view opens automatically so you can either continue unchanged with one tap (keeping any partial rally shots) or adjust the score, set, side switch (at any score), and next server before resuming.
 - **Hybrid High-Speed Persistence**: Keeps rapid rally taps free of storage I/O lag while saving lightweight rally drafts after brief pauses and flushing the full session synchronously when opening the Result Menu, interacting with modals, or when `visibilitychange` / `pagehide` / `beforeunload` fires.
 - **Offline-First PWA, Splash Screen & App Icons**: Installable on desktop, Android, and iOS (`Add to Home Screen` guide included), powered by `vite-plugin-pwa` with Workbox precaching, an automatic **Offline Mode** indicator, custom app icons (`192×192`, `512×512`, `maskable`, `apple-touch-icon`, `favicon.ico`) and splash screens (`splash-portrait.webp`, iOS `apple-touch-startup-image`, and startup `SplashScreen`) converted from `public/BadmintonMatchCoach.png`.
 
@@ -127,7 +131,10 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
         ├── BadmintonCourt.tsx        # Full-screen SVG court & touch gesture recognizer
         ├── ResultMenuModal.tsx       # 2-step rally outcome & finishing stroke logger
         ├── PauseMenuModal.tsx        # Live pause/match timers, multi-reason pauses, umpire/video calls
-        ├── AnalyseModal.tsx          # Player-filtered trajectory map, shot grouping & rally/pause log
+        ├── RestartSyncModal.tsx      # Post-crash/interruption recovery & manual score/ends/server sync
+        ├── AnalyseModal.tsx          # Player-filtered trajectory map, shot grouping & rally/pause/sync log
+        ├── ScoreHeatGraph.tsx        # Per-game score differential curve & momentum heat strip
+        ├── RallyPreviewModal.tsx     # Step-by-step court replay & stroke sequence preview per rally
         ├── MatchCompleteModal.tsx    # Match summary, undo safeguard & export actions
         ├── InAppBrowserBreakout.tsx  # External browser breakout modal for Meta/WhatsApp/etc.
         ├── SplashScreen.tsx          # Branded startup splash screen with tap/key dismissal

@@ -15,8 +15,10 @@ import {
   createInitialResultDraft,
   ResultMenuModal,
 } from './components/ResultMenuModal';
+import { RestartSyncModal } from './components/RestartSyncModal';
 import { SplashScreen } from './components/SplashScreen';
 import {
+  GameScore,
   MatchConfig,
   MatchState,
   MatchTerminationReason,
@@ -28,6 +30,7 @@ import {
   Side,
 } from './types/match';
 import {
+  applyManualMatchSync,
   applyRallyOutcome,
   buildTapShots,
   createInitialMatchState,
@@ -50,25 +53,56 @@ import {
   saveRallyDraft,
 } from './utils/storage';
 
-function getInitialSession(): ActiveSessionState {
-  return (
-    loadActiveSession() ?? {
+function prepareRecoveredSession(loaded: ActiveSessionState): ActiveSessionState {
+  if (
+    loaded.viewMode === 'court' &&
+    loaded.matchState &&
+    !loaded.matchState.matchWinner
+  ) {
+    return {
+      ...loaded,
+      activeModal: 'restart',
+      restartSource: loaded.restartSource ?? 'recovery',
+    };
+  }
+  return loaded;
+}
+
+function getInitialSession(): {
+  initial: ActiveSessionState;
+  recoveredFromUpdatedAt: number | null;
+} {
+  const loaded = loadActiveSession();
+  if (loaded) {
+    return {
+      initial: prepareRecoveredSession(loaded),
+      recoveredFromUpdatedAt: loaded.updatedAt,
+    };
+  }
+  return {
+    initial: {
       viewMode: 'setup',
       matchState: null,
       currentShots: [],
       redoStack: [],
       correctionTiming: null,
       activeModal: 'none',
+      restartSource: null,
       resultDraft: null,
       pauseDraft: null,
       updatedAt: Date.now(),
-    }
-  );
+    },
+    recoveredFromUpdatedAt: null,
+  };
 }
 
 export default function App() {
-  const [session, setSession] = useState<ActiveSessionState>(() =>
-    getInitialSession()
+  const [{ initial, recoveredFromUpdatedAt: initialRecoveredAt }] = useState(
+    () => getInitialSession()
+  );
+  const [session, setSession] = useState<ActiveSessionState>(initial);
+  const [recoveredFromUpdatedAt, setRecoveredFromUpdatedAt] = useState<number>(
+    () => initialRecoveredAt ?? Date.now()
   );
   const sessionRef = useRef<ActiveSessionState>(session);
   sessionRef.current = session;
@@ -102,8 +136,10 @@ export default function App() {
         idbSession.updatedAt > sessionRef.current.updatedAt &&
         !sessionRef.current.matchState
       ) {
-        sessionRef.current = idbSession;
-        setSession(idbSession);
+        setRecoveredFromUpdatedAt(idbSession.updatedAt);
+        const prepared = prepareRecoveredSession(idbSession);
+        sessionRef.current = prepared;
+        setSession(prepared);
       }
     });
 
@@ -194,14 +230,15 @@ export default function App() {
 
   const handleStartMatch = useCallback(
     (config: MatchConfig) => {
-      const initial = createInitialMatchState(config);
+      const initialMatch = createInitialMatchState(config);
       commitSession(() => ({
         viewMode: 'court',
-        matchState: initial,
+        matchState: initialMatch,
         currentShots: [],
         redoStack: [],
         correctionTiming: null,
         activeModal: 'none',
+        restartSource: null,
         resultDraft: null,
         pauseDraft: null,
         updatedAt: Date.now(),
@@ -217,10 +254,88 @@ export default function App() {
         ...prev,
         viewMode: 'court',
         activeModal: 'none',
+        restartSource: null,
         pauseDraft: null,
       };
     });
   }, [commitSession]);
+
+  const handleOpenRestartFromSetup = useCallback(() => {
+    setRecoveredFromUpdatedAt(sessionRef.current.updatedAt);
+    commitSession((prev) => {
+      if (!prev.matchState) return prev;
+      return {
+        ...prev,
+        viewMode: 'court',
+        activeModal: 'restart',
+        restartSource: 'setup',
+        pauseDraft: null,
+      };
+    });
+  }, [commitSession]);
+
+  const handleOpenRestartFromPause = useCallback(() => {
+    setRecoveredFromUpdatedAt(sessionRef.current.updatedAt);
+    commitSession((prev) => {
+      if (!prev.matchState) return prev;
+      return {
+        ...prev,
+        activeModal: 'restart',
+        restartSource: 'pause',
+        pauseDraft: null,
+      };
+    });
+  }, [commitSession]);
+
+  const handleResumeUnchangedFromRestart = useCallback(() => {
+    commitSession((prev) => ({
+      ...prev,
+      activeModal: 'none',
+      restartSource: null,
+    }));
+  }, [commitSession]);
+
+  const handleDiscardInProgressShots = useCallback(() => {
+    commitSession((prev) => ({
+      ...prev,
+      currentShots: [],
+      redoStack: [],
+      correctionTiming: null,
+    }));
+  }, [commitSession]);
+
+  const handleApplyManualSync = useCallback(
+    (params: {
+      currentGame: number;
+      scoreA: number;
+      scoreB: number;
+      completedGames: GameScore[];
+      sideMapping: { left: Side; right: Side };
+      servingSide: Side;
+      teamABoxes: { right: string; left: string };
+      teamBBoxes: { right: string; left: string };
+      detailSummary: string;
+      note?: string;
+      toastTypeLabel?: string;
+    }) => {
+      commitSession((prev) => {
+        if (!prev.matchState) return prev;
+        const syncedMatch = applyManualMatchSync(prev.matchState, params);
+        return {
+          ...prev,
+          matchState: syncedMatch,
+          currentShots: [],
+          redoStack: [],
+          correctionTiming: null,
+          activeModal: 'none',
+          restartSource: null,
+          pauseDraft: null,
+          resultDraft: null,
+        };
+      });
+    },
+    [commitSession]
+  );
 
   const handleRegisterTap = useCallback(
     (
@@ -551,6 +666,7 @@ export default function App() {
         toastTypeLabel?: string;
         incrementShuttle?: boolean;
         closePauseMenu?: boolean;
+        changeOfEnds?: boolean;
         playerId?: string;
         playerName?: string;
         terminateMatch?: {
@@ -603,6 +719,7 @@ export default function App() {
                 reasons: options?.reasons,
                 detail,
                 note: options?.note,
+                changeOfEnds: options?.changeOfEnds || undefined,
                 playerId: options?.playerId,
                 playerName: options?.playerName,
                 gameNumber: prev.matchState.currentGame,
@@ -680,6 +797,7 @@ export default function App() {
     currentShots,
     redoStack,
     activeModal,
+    restartSource,
     resultDraft,
     pauseDraft,
   } = session;
@@ -687,6 +805,7 @@ export default function App() {
   const isResultOpen = activeModal === 'result';
   const isPauseOpen = activeModal === 'pause';
   const isAnalyseOpen = activeModal === 'analyse';
+  const isRestartOpen = activeModal === 'restart';
 
   return (
     <>
@@ -697,6 +816,7 @@ export default function App() {
             archivedMatches={archivedMatches}
             onStartMatch={handleStartMatch}
             onResumeMatch={handleResumeMatch}
+            onOpenRestartSync={handleOpenRestartFromSetup}
             onOpenArchiveAnalyse={(m) => setArchiveAnalyseTarget(m)}
           />
           {archiveAnalyseTarget && (
@@ -718,6 +838,7 @@ export default function App() {
               isResultOpen ||
               isPauseOpen ||
               isAnalyseOpen ||
+              isRestartOpen ||
               !!matchState.matchWinner
             }
             onRegisterTap={handleRegisterTap}
@@ -745,9 +866,21 @@ export default function App() {
             onDraftChange={handlePauseDraftChange}
             onClose={handleClosePauseMenu}
             onOpenAnalyse={handleOpenAnalyse}
+            onOpenRestartSync={handleOpenRestartFromPause}
             onLogPauseEvent={handleLogPauseEvent}
             onIncrementShuttle={handleIncrementShuttle}
             onEndMatchToSetup={handleEndMatchToSetup}
+          />
+
+          <RestartSyncModal
+            isOpen={isRestartOpen}
+            matchState={matchState}
+            source={restartSource ?? 'pause'}
+            inProgressShotsCount={currentShots.length}
+            lastUpdatedAt={recoveredFromUpdatedAt}
+            onResumeUnchanged={handleResumeUnchangedFromRestart}
+            onDiscardInProgressShots={handleDiscardInProgressShots}
+            onApplySync={handleApplyManualSync}
           />
 
           <AnalyseModal

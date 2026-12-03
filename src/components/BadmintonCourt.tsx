@@ -178,6 +178,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
           'Shuttle Change': t('pauseModal.shuttleChange'),
           'Video Call': t('pauseModal.videoCall'),
           Interval: t('pauseModal.intervalLabel'),
+          Sync: t('pauseModal.syncLabel'),
           Other: t('pauseModal.other'),
           Combined: t('analyseModal.rallyList.pauseRowBadge'),
         };

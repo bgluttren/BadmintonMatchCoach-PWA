@@ -2,12 +2,14 @@ import {
   AgeCategory,
   AgeCategoryGroup,
   CourtHalf,
+  GameScore,
   MatchClass,
   MatchConfig,
   MatchDiscipline,
   MatchEventNotice,
   MatchSnapshot,
   MatchState,
+  PauseEvent,
   PendingInterval,
   Player,
   RallyOutcome,
@@ -978,6 +980,136 @@ export function applyRallyOutcome(
     lastEndsSwitchMessage: endsSwitchMsg,
     lastEvent,
     pendingInterval,
+  };
+}
+
+export interface ManualSyncParams {
+  currentGame: number;
+  scoreA: number;
+  scoreB: number;
+  completedGames: GameScore[];
+  sideMapping: { left: Side; right: Side };
+  servingSide: Side;
+  teamABoxes: { right: string; left: string };
+  teamBBoxes: { right: string; left: string };
+  detailSummary: string;
+  note?: string;
+  toastTypeLabel?: string;
+}
+
+export function applyManualMatchSync(
+  state: MatchState,
+  params: ManualSyncParams
+): MatchState {
+  const maxGames = state.config.rules.gamesToWin * 2 - 1;
+  const clampedGame = Math.max(1, Math.min(maxGames, params.currentGame));
+  const clampedScoreA = Math.max(
+    0,
+    Math.min(state.config.rules.maxPoints, params.scoreA)
+  );
+  const clampedScoreB = Math.max(
+    0,
+    Math.min(state.config.rules.maxPoints, params.scoreB)
+  );
+
+  const sanitizedCompleted: GameScore[] = params.completedGames
+    .filter((g) => g.gameNumber >= 1 && g.gameNumber < clampedGame)
+    .sort((a, b) => a.gameNumber - b.gameNumber)
+    .map((g) => {
+      const sA = Math.max(0, Math.min(state.config.rules.maxPoints, g.scoreA));
+      const sB = Math.max(0, Math.min(state.config.rules.maxPoints, g.scoreB));
+      const winner: Side | null = sA > sB ? 'A' : sB > sA ? 'B' : g.winner;
+      return {
+        gameNumber: g.gameNumber,
+        scoreA: sA,
+        scoreB: sB,
+        winner,
+      };
+    });
+
+  const gamesWonA = sanitizedCompleted.filter((g) => g.winner === 'A').length;
+  const gamesWonB = sanitizedCompleted.filter((g) => g.winner === 'B').length;
+
+  let nextServerId = state.currentServerId;
+  if (state.config.matchClass === 'singles') {
+    nextServerId =
+      state.config.players.find((p) => p.side === params.servingSide)?.id ??
+      state.currentServerId;
+  } else {
+    const servingScore =
+      params.servingSide === 'A' ? clampedScoreA : clampedScoreB;
+    const parityBox: ServiceBox = servingScore % 2 === 0 ? 'right' : 'left';
+    nextServerId =
+      params.servingSide === 'A'
+        ? params.teamABoxes[parityBox]
+        : params.teamBBoxes[parityBox];
+  }
+
+  const intervalTarget = Math.ceil(state.config.rules.pointsPerGame / 2);
+  const isDecidingGame =
+    clampedGame === maxGames ||
+    (gamesWonA === state.config.rules.gamesToWin - 1 &&
+      gamesWonB === state.config.rules.gamesToWin - 1);
+  const pastHalfway = Math.max(clampedScoreA, clampedScoreB) >= intervalTarget;
+
+  const sameGame = clampedGame === state.currentGame;
+  const midGameIntervalTaken = sameGame
+    ? Boolean(state.midGameIntervalTaken) || pastHalfway
+    : pastHalfway;
+  const decidingIntervalSwitched = isDecidingGame
+    ? (sameGame ? state.decidingIntervalSwitched : false) || pastHalfway
+    : false;
+
+  const matchWinner: Side | null =
+    gamesWonA >= state.config.rules.gamesToWin
+      ? 'A'
+      : gamesWonB >= state.config.rules.gamesToWin
+        ? 'B'
+        : null;
+
+  const afterRallyNumber =
+    state.rallies[state.rallies.length - 1]?.rallyNumber ?? 0;
+  const toastType = params.toastTypeLabel ?? 'Sync';
+  const sidesSwapped = params.sideMapping.left !== state.sideMapping.left;
+  const syncEvent: PauseEvent = {
+    id: `sync_${Date.now()}`,
+    type: 'Sync',
+    reasons: ['Sync'],
+    detail: params.detailSummary,
+    note: params.note?.trim() || undefined,
+    changeOfEnds: sidesSwapped || undefined,
+    gameNumber: clampedGame,
+    afterRallyNumber,
+    scoreAtEvent: {
+      A: clampedScoreA,
+      B: clampedScoreB,
+    },
+    timestamp: Date.now(),
+  };
+
+  return {
+    ...state,
+    currentGame: clampedGame,
+    scoreA: clampedScoreA,
+    scoreB: clampedScoreB,
+    gamesWonA,
+    gamesWonB,
+    completedGames: sanitizedCompleted,
+    sideMapping: { ...params.sideMapping },
+    servingSide: params.servingSide,
+    currentServerId: nextServerId,
+    teamABoxes: { ...params.teamABoxes },
+    teamBBoxes: { ...params.teamBBoxes },
+    decidingIntervalSwitched,
+    midGameIntervalTaken,
+    matchWinner,
+    pendingInterval: null,
+    pauseEvents: [...state.pauseEvents, syncEvent],
+    lastEndsSwitchMessage: `${toastType}: ${params.detailSummary}`,
+    lastEvent: {
+      key: 'engineEvents.pauseEventToast',
+      params: { type: toastType, detail: params.detailSummary },
+    },
   };
 }
 

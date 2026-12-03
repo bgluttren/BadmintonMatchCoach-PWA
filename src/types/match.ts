@@ -131,6 +131,7 @@ export type PauseEventType =
   | 'Shuttle Change'
   | 'Video Call'
   | 'Interval'
+  | 'Sync'
   | 'Other'
   | 'Combined';
 
@@ -138,6 +139,7 @@ export type PauseReason =
   | 'Cleaning'
   | 'Shuttle Change'
   | 'Interval'
+  | 'Sync'
   | 'Other'
   | 'Umpire Call'
   | 'Video Call';
@@ -148,6 +150,7 @@ export interface PauseEvent {
   reasons?: PauseReason[];
   detail: string;
   note?: string;
+  changeOfEnds?: boolean;
   playerId?: string;
   playerName?: string;
   gameNumber: number;

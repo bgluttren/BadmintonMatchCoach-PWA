@@ -49,6 +49,7 @@ interface MatchSetupProps {
   archivedMatches: MatchState[];
   onStartMatch: (config: MatchConfig) => void;
   onResumeMatch: () => void;
+  onOpenRestartSync: () => void;
   onOpenArchiveAnalyse: (match: MatchState) => void;
 }
 
@@ -63,6 +64,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
   archivedMatches,
   onStartMatch,
   onResumeMatch,
+  onOpenRestartSync,
   onOpenArchiveAnalyse,
 }) => {
   const { lang, t } = useI18n();
@@ -577,14 +579,24 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onResumeMatch}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400 active:scale-[0.98] whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t('setup.resumeMatch')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenRestartSync}
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/45 bg-[#061814] px-4 py-2.5 text-sm font-semibold text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white active:scale-[0.98] whitespace-nowrap"
+              >
+                <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
+                {t('setup.adjustAndResume')}
+              </button>
+              <button
+                type="button"
+                onClick={onResumeMatch}
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400 active:scale-[0.98] whitespace-nowrap"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {t('setup.resumeMatch')}
+              </button>
+            </div>
           </div>
         )}
 

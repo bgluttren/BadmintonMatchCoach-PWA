@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Ghost,
   Pause,
   Play,
   SkipBack,
@@ -63,6 +64,7 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
   const { t } = useI18n();
   const [visibleCount, setVisibleCount] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<1 | 5 | 10>(1);
 
   const totalShots = rally?.shots.length ?? 0;
 
@@ -87,7 +89,8 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
     const nextShot = rally.shots[visibleCount];
     const rawDelta =
       curShot && nextShot ? nextShot.timestamp - curShot.timestamp : 650;
-    const delayMs = Math.max(380, Math.min(1150, rawDelta));
+    const baseDelayMs = Math.max(380, Math.min(1150, rawDelta));
+    const delayMs = Math.max(35, Math.round(baseDelayMs / playbackSpeed));
 
     const timer = window.setTimeout(() => {
       setVisibleCount((prev) => {
@@ -100,7 +103,7 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [isPlaying, rally, totalShots, visibleCount]);
+  }, [isPlaying, playbackSpeed, rally, totalShots, visibleCount]);
 
   useEffect(() => {
     if (!rally) return;
@@ -291,7 +294,7 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                 (activeStepShot?.side
                   ? `${t('common.side')} ${activeStepShot.side}`
                   : '')
-          }`;
+          }${activeStepShot?.isGhost ? ` (${t('analyseModal.rallyPreview.ghostTag')})` : ''}`;
 
   const getOutcomeColor = (outcome: RallyOutcome) => {
     if (outcome === 'IN') return '#34D399';
@@ -322,16 +325,17 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
     return `${(safeMs / 1000).toFixed(1)}s`;
   };
 
-  const handleTogglePlay = () => {
+  const handlePlayAtSpeed = (speed: 1 | 5 | 10) => {
     if (totalShots <= 1) return;
-    if (isPlaying) {
+    if (isPlaying && playbackSpeed === speed) {
       setIsPlaying(false);
-    } else {
-      if (visibleCount >= totalShots || visibleCount === 0) {
-        setVisibleCount(1);
-      }
-      setIsPlaying(true);
+      return;
     }
+    setPlaybackSpeed(speed);
+    if (visibleCount >= totalShots || visibleCount === 0) {
+      setVisibleCount(1);
+    }
+    setIsPlaying(true);
   };
 
   const outcomeColor = getOutcomeColor(rally.outcome);
@@ -820,60 +824,7 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                           />
                         </g>
 
-                        {/* Ground Shadow Paths for Active Shots (z = 0) */}
-                        <g pointerEvents="none">
-                          {flightAnalysis.segments
-                            .slice(0, Math.max(0, activeShots.length - 1))
-                            .map((seg) => (
-                              <path
-                                key={`shadow_${seg.shotId}`}
-                                d={toSvgPath(seg.samples.map((s) => s.shadow))}
-                                fill="none"
-                                stroke="#020F0B"
-                                strokeWidth={3}
-                                strokeOpacity={0.45}
-                                strokeDasharray="6 6"
-                              />
-                            ))}
-                        </g>
-
-                        {/* Ghost Preview of Remaining Future 3D Arcs (when stepping) */}
-                        {flightAnalysis.segments
-                          .slice(Math.max(0, activeShots.length - 1))
-                          .map((futureSeg) => {
-                            const targetPt =
-                              futureSeg.samples[futureSeg.samples.length - 1]
-                                ?.screen;
-                            return (
-                              <g
-                                key={`future_${futureSeg.shotId}`}
-                                opacity={0.18}
-                                pointerEvents="none"
-                              >
-                                <path
-                                  d={toSvgPath(
-                                    futureSeg.samples.map((s) => s.screen)
-                                  )}
-                                  fill="none"
-                                  stroke="#CBD5E1"
-                                  strokeWidth={3}
-                                  strokeDasharray="8 8"
-                                />
-                                {targetPt && (
-                                  <circle
-                                    cx={targetPt.x}
-                                    cy={targetPt.y}
-                                    r={13}
-                                    fill="#051A15"
-                                    stroke="#CBD5E1"
-                                    strokeWidth={2}
-                                  />
-                                )}
-                              </g>
-                            );
-                          })}
-
-                        {/* Active Elevated 3D Shuttlecock Trajectories */}
+                        {/* Shuttlecock Trajectories (earlier arcs subtle, active arc highlighted) */}
                         {flightAnalysis.segments
                           .slice(0, Math.max(0, activeShots.length - 1))
                           .map((seg, segIdx, arr) => {
@@ -911,21 +862,21 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                                 d={toSvgPath(pts)}
                                 fill="none"
                                 stroke={strokeColor}
-                                strokeWidth={isLatestSeg ? 5.5 : 3.8}
-                                strokeOpacity={isLatestSeg ? 0.96 : 0.68}
+                                strokeWidth={isLatestSeg ? 5 : 2.5}
+                                strokeOpacity={isLatestSeg ? 0.95 : 0.28}
                                 strokeLinecap="round"
                                 strokeDasharray={
                                   seg.isGhost ? '12 8' : undefined
                                 }
-                                markerEnd={`url(#${markerId})`}
+                                markerEnd={
+                                  isLatestSeg ? `url(#${markerId})` : undefined
+                                }
                               />
                             );
                           })}
 
-                        {/* Vertical Elevation Drop-Pins + Elevated Shot Markers */}
+                        {/* On-Court Shot Contact & Landing Markers */}
                         {activeShots.map((shot, idx) => {
-                          const hitZ = flightAnalysis.nodeHeightsCm[idx] ?? 0;
-                          const hitPos = projectCourt3D(shot.x, shot.y, hitZ);
                           const floorPos = projectCourt3D(shot.x, shot.y, 0);
                           const isFinalLanding = idx === totalShots - 1;
                           const isCurrentStep = idx === activeShots.length - 1;
@@ -950,34 +901,10 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                                 setVisibleCount(idx + 1);
                               }}
                             >
-                              {hitZ > 8 && (
-                                <>
-                                  <ellipse
-                                    cx={floorPos.x}
-                                    cy={floorPos.y}
-                                    rx={9}
-                                    ry={5}
-                                    fill="#020D0A"
-                                    fillOpacity={0.55}
-                                  />
-                                  <line
-                                    x1={floorPos.x}
-                                    y1={floorPos.y}
-                                    x2={hitPos.x}
-                                    y2={hitPos.y}
-                                    stroke={
-                                      shot.isGhost ? '#CBD5E1' : sideColor
-                                    }
-                                    strokeOpacity={0.34}
-                                    strokeWidth={2}
-                                    strokeDasharray="4 4"
-                                  />
-                                </>
-                              )}
                               {isDecidingStroke && (
                                 <circle
-                                  cx={hitPos.x}
-                                  cy={hitPos.y}
+                                  cx={floorPos.x}
+                                  cy={floorPos.y}
                                   r={24}
                                   fill="none"
                                   stroke={outcomeColor}
@@ -988,8 +915,8 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                               )}
                               {isCurrentStep && (
                                 <circle
-                                  cx={hitPos.x}
-                                  cy={hitPos.y}
+                                  cx={floorPos.x}
+                                  cy={floorPos.y}
                                   r={29}
                                   fill="none"
                                   stroke="#FFFFFF"
@@ -998,8 +925,8 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                                 />
                               )}
                               <circle
-                                cx={hitPos.x}
-                                cy={hitPos.y}
+                                cx={floorPos.x}
+                                cy={floorPos.y}
                                 r={isFinalLanding ? 20 : 17}
                                 fill={fillColor}
                                 stroke={shot.isGhost ? '#CBD5E1' : '#051A15'}
@@ -1009,8 +936,8 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                                 }
                               />
                               <text
-                                x={hitPos.x}
-                                y={hitPos.y + 1}
+                                x={floorPos.x}
+                                y={floorPos.y + 1}
                                 textAnchor="middle"
                                 dominantBaseline="central"
                                 fill={
@@ -1025,6 +952,22 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                               >
                                 {shot.shotNumber}
                               </text>
+                              {shot.isGhost && (
+                                <g
+                                  transform={`translate(${floorPos.x + 17}, ${floorPos.y - 18}) scale(${isCurrentStep ? 1.35 : 1.05})`}
+                                  pointerEvents="none"
+                                >
+                                  <path
+                                    d="M -8 2 C -8 -6, -4 -10, 0 -10 C 4 -10, 8 -6, 8 2 L 8 8 Q 5.3 10.5, 2.7 8 Q 0 5.5, -2.7 8 Q -5.3 10.5, -8 8 Z"
+                                    fill={isCurrentStep ? '#F8FAFC' : '#CBD5E1'}
+                                    stroke="#051A15"
+                                    strokeWidth={2}
+                                    strokeLinejoin="round"
+                                  />
+                                  <circle cx={-3} cy={-2} r={1.65} fill="#0F172A" />
+                                  <circle cx={3} cy={-2} r={1.65} fill="#0F172A" />
+                                </g>
+                              )}
                             </g>
                           );
                         })}
@@ -1058,31 +1001,6 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                               );
                               return (
                                 <>
-                                  <line
-                                    x1={activeSegment.peakShadow.x}
-                                    y1={activeSegment.peakShadow.y}
-                                    x2={activeSegment.peakScreen.x}
-                                    y2={activeSegment.peakScreen.y}
-                                    stroke={
-                                      activeSegment.side === 'B'
-                                        ? '#FBBF24'
-                                        : '#34D399'
-                                    }
-                                    strokeOpacity={0.42}
-                                    strokeWidth={2}
-                                    strokeDasharray="4 4"
-                                  />
-                                  <circle
-                                    cx={activeSegment.peakShadow.x}
-                                    cy={activeSegment.peakShadow.y}
-                                    r={4}
-                                    fill={
-                                      activeSegment.side === 'B'
-                                        ? '#FBBF24'
-                                        : '#34D399'
-                                    }
-                                    fillOpacity={0.55}
-                                  />
                                   <circle
                                     cx={activeSegment.peakScreen.x}
                                     cy={activeSegment.peakScreen.y}
@@ -1152,14 +1070,18 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
 
               {/* Replay Controls */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-900/70 bg-[#0B241E] px-3 py-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={totalShots <= 1}
-                    onClick={handleTogglePlay}
-                    className="flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                    onClick={() => handlePlayAtSpeed(1)}
+                    className={`flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-40 ${
+                      !isPlaying || playbackSpeed === 1
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'border border-emerald-800/70 bg-[#061814] text-emerald-200 hover:bg-emerald-950'
+                    }`}
                   >
-                    {isPlaying ? (
+                    {isPlaying && playbackSpeed === 1 ? (
                       <>
                         <Pause className="h-3.5 w-3.5 fill-current" />
                         {t('analyseModal.rallyPreview.pauseReplay')}
@@ -1170,6 +1092,42 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                         {t('analyseModal.rallyPreview.playReplay')}
                       </>
                     )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={totalShots <= 1}
+                    onClick={() => handlePlayAtSpeed(5)}
+                    className={`flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-40 ${
+                      isPlaying && playbackSpeed === 5
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'border border-emerald-700/70 bg-[#061814] text-emerald-200 hover:border-emerald-400 hover:bg-emerald-950'
+                    }`}
+                  >
+                    {isPlaying && playbackSpeed === 5 ? (
+                      <Pause className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
+                    {t('analyseModal.rallyPreview.playReplay5x')}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={totalShots <= 1}
+                    onClick={() => handlePlayAtSpeed(10)}
+                    className={`flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-40 ${
+                      isPlaying && playbackSpeed === 10
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'border border-emerald-700/70 bg-[#061814] text-emerald-200 hover:border-emerald-400 hover:bg-emerald-950'
+                    }`}
+                  >
+                    {isPlaying && playbackSpeed === 10 ? (
+                      <Pause className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
+                    {t('analyseModal.rallyPreview.playReplay10x')}
                   </button>
 
                   <button
@@ -1242,6 +1200,12 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                           {activeStepShooter}
                         </span>
                       ) : null}
+                      {activeStepShot.isGhost && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-slate-400/50 bg-slate-700/70 px-2 py-0.5 font-sans text-[11px] font-semibold text-slate-100">
+                          <Ghost className="h-3 w-3 text-slate-200" />
+                          {t('analyseModal.rallyPreview.ghostTag')}
+                        </span>
+                      )}
                       <span>
                         {t('analyseModal.rallyPreview.stepCounter', {
                           current: activeStepShot.shotNumber,
@@ -1250,116 +1214,6 @@ export const RallyPreviewModal: React.FC<RallyPreviewModalProps> = ({
                       </span>
                     </>
                   )}
-                </div>
-              </div>
-
-              {/* Interactive Shot-by-Shot Sequence Strip */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/85">
-                  {t('analyseModal.rallyPreview.shotTimelineTitle', {
-                    count: totalShots,
-                  })}
-                </div>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {rally.shots.map((shot, idx) => {
-                    const isSelected = idx === activeShots.length - 1;
-                    const isIncluded = idx < activeShots.length;
-                    const isFinal = idx === totalShots - 1;
-                    const isDecidingStroke =
-                      idx === finishingShotIdx && hasFinishingShot;
-                    const shooter = shot.playerId
-                      ? playerNameById.get(shot.playerId)
-                      : null;
-                    const prev = idx > 0 ? rally.shots[idx - 1] : null;
-                    const deltaSec = prev
-                      ? ((shot.timestamp - prev.timestamp) / 1000).toFixed(1)
-                      : null;
-
-                    return (
-                      <button
-                        key={shot.id}
-                        type="button"
-                        onClick={() => {
-                          setIsPlaying(false);
-                          setVisibleCount(idx + 1);
-                        }}
-                        className={`shrink-0 rounded-xl border px-3 py-2 text-left transition-colors ${
-                          isSelected
-                            ? 'border-white/70 bg-emerald-500/20'
-                            : isIncluded
-                              ? 'border-emerald-800/70 bg-[#0B241E] hover:border-emerald-500/60'
-                              : 'border-emerald-950 bg-[#061814] opacity-55 hover:opacity-90'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-bold">
-                          <span
-                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] text-slate-950 ${
-                              isFinal
-                                ? rally.outcome === 'IN'
-                                  ? 'bg-emerald-400'
-                                  : rally.outcome === 'OUT'
-                                    ? 'bg-rose-400'
-                                    : rally.outcome === 'FAULT'
-                                      ? 'bg-amber-400'
-                                      : 'bg-sky-400'
-                                : shot.side === 'B'
-                                  ? 'bg-amber-400'
-                                  : 'bg-emerald-400'
-                            }`}
-                          >
-                            {shot.shotNumber}
-                          </span>
-                          <span className="text-white">
-                            {idx === 0
-                              ? totalShots === 1
-                                ? `${t('analyseModal.rallyPreview.serveBadge')} (${outcomeLabel})`
-                                : t('analyseModal.rallyPreview.serveBadge')
-                              : isFinal
-                                ? `${t('analyseModal.rallyPreview.landingBadge')} (${outcomeLabel})`
-                                : shooter ||
-                                  (shot.side
-                                    ? `${t('common.side')} ${shot.side}`
-                                    : `#${shot.shotNumber}`)}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-emerald-100/70">
-                          {idx === 0 && shooter && <span>{shooter}</span>}
-                          {isDecidingStroke && shotDetailText && (
-                            <span
-                              className={`rounded border px-1.5 py-0.5 font-semibold ${getOutcomeBadgeClass(rally.outcome)}`}
-                            >
-                              {shotDetailText}
-                            </span>
-                          )}
-                          {isFinal && totalShots >= 2 && shotDetailText && (
-                            <span
-                              className={`rounded border px-1.5 py-0.5 font-semibold ${getOutcomeBadgeClass(rally.outcome)}`}
-                            >
-                              {shotDetailText}
-                            </span>
-                          )}
-                          {deltaSec !== null && (
-                            <span className="font-mono tabular-nums">
-                              +{deltaSec}s
-                              {flightAnalysis.segments[idx - 1]
-                                ? ` · ↑${flightAnalysis.segments[idx - 1].peakHeightMeters.toFixed(1)}m`
-                                : ''}
-                            </span>
-                          )}
-                          {shot.isGhost && (
-                            <span className="rounded bg-slate-700/70 px-1 py-0.5 text-[9px] text-slate-200">
-                              {t('analyseModal.rallyPreview.ghostTag')}
-                            </span>
-                          )}
-                          {shot.isAutoCorrected && (
-                            <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] text-amber-200">
-                              {t('analyseModal.rallyPreview.autoCorrectedTag')}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             </div>

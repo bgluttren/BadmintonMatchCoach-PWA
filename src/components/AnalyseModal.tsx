@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, Download, Eye, PauseCircle, X } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowUpDown,
+  Download,
+  Eye,
+  PauseCircle,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../i18n';
 import {
   MatchState,
@@ -55,16 +62,26 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [filterHitter, setFilterHitter] = useState<string>('ALL');
-  const [filterOutcome, setFilterOutcome] = useState<'ALL' | RallyOutcome>(
-    'ALL'
-  );
-  const [showAllShots, setShowAllShots] = useState(false);
+  const [mapGameFilter, setMapGameFilter] = useState<'ALL' | number>('ALL');
   const [shotModifierFilter, setShotModifierFilter] = useState<
     'ALL' | 'STANDARD' | 'BACKHAND' | 'DECEPTION'
   >('ALL');
   const [listGameFilter, setListGameFilter] = useState<'ALL' | number>('ALL');
   const [newestFirst, setNewestFirst] = useState(false);
   const [previewRally, setPreviewRally] = useState<RallyRecord | null>(null);
+
+  const rallyGames = useMemo(
+    () =>
+      Array.from(new Set(matchState.rallies.map((r) => r.gameNumber))).sort(
+        (a, b) => a - b
+      ),
+    [matchState.rallies]
+  );
+
+  const effectiveMapGameFilter =
+    mapGameFilter === 'ALL' || rallyGames.includes(mapGameFilter)
+      ? mapGameFilter
+      : 'ALL';
 
   const stats = useMemo(() => {
     const getRallyFinisher = (
@@ -113,11 +130,14 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     };
 
     const scoredRallies = matchState.rallies.filter((r) => r.outcome !== 'LET');
-    const hitterRallies = matchState.rallies.filter(matchesHitter);
-    const filteredRallies = hitterRallies.filter((r) => {
-      if (filterOutcome !== 'ALL' && r.outcome !== filterOutcome) return false;
-      return true;
-    });
+    const mapGameRallies =
+      effectiveMapGameFilter === 'ALL'
+        ? matchState.rallies
+        : matchState.rallies.filter(
+            (r) => r.gameNumber === effectiveMapGameFilter
+          );
+    const hitterRallies = mapGameRallies.filter(matchesHitter);
+    const filteredRallies = hitterRallies;
 
     const filteredOutcomeCounts: Record<RallyOutcome, number> = {
       IN: 0,
@@ -242,7 +262,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       shotTypeCounts,
       outcomeCounts,
     };
-  }, [matchState, filterHitter, filterOutcome]);
+  }, [matchState, filterHitter, effectiveMapGameFilter]);
 
   if (!isOpen) return null;
 
@@ -275,32 +295,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     matchState.config.players.map((p) => [p.id, p.name] as const)
   );
 
-  const availableGames = Array.from(
-    new Set([
-      ...matchState.rallies.map((r) => r.gameNumber),
-      ...matchState.pauseEvents.map((p) => p.gameNumber),
-    ])
-  ).sort((a, b) => a - b);
-
-  const effectiveGameFilter =
-    listGameFilter === 'ALL' || availableGames.includes(listGameFilter)
-      ? listGameFilter
-      : 'ALL';
-
-  type TimelineEntry =
-    | {
-        kind: 'rally';
-        rally: RallyRecord;
-        sortAnchor: number;
-        timestamp: number;
-      }
-    | {
-        kind: 'pause';
-        pause: PauseEvent;
-        sortAnchor: number;
-        timestamp: number;
-      };
-
   const resolvePauseSortAnchor = (pause: PauseEvent): number => {
     if (typeof pause.afterRallyNumber === 'number') {
       return pause.afterRallyNumber;
@@ -316,6 +310,109 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     return anchor;
   };
 
+  type TimelineEntry =
+    | {
+        kind: 'rally';
+        rally: RallyRecord;
+        sortAnchor: number;
+        timestamp: number;
+      }
+    | {
+        kind: 'pause';
+        pause: PauseEvent;
+        sortAnchor: number;
+        timestamp: number;
+      }
+    | {
+        kind: 'endsSwitch';
+        id: string;
+        gameNumber: number;
+        scoreAtEvent: { A: number; B: number };
+        sideAHalfAfter: 'left' | 'right';
+        sortAnchor: number;
+        timestamp: number;
+      };
+
+  const getRallySideAHalfFromShots = (
+    rally: RallyRecord
+  ): 'left' | 'right' | null => {
+    const sideShot = rally.shots.find((s) => s.side === 'A' || s.side === 'B');
+    if (!sideShot) return null;
+    return sideShot.side === 'A'
+      ? sideShot.courtHalf
+      : sideShot.courtHalf === 'left'
+        ? 'right'
+        : 'left';
+  };
+
+  const autoEndsSwitches: Extract<TimelineEntry, { kind: 'endsSwitch' }>[] =
+    [];
+  const sortedRalliesChrono = [...matchState.rallies].sort(
+    (a, b) => a.rallyNumber - b.rallyNumber
+  );
+  let trackedSideAHalf: 'left' | 'right' = matchState.config.lineup.sideAHalf;
+
+  const hasLoggedSwitchAtAnchor = (anchor: number) =>
+    matchState.pauseEvents.some(
+      (p) =>
+        resolvePauseSortAnchor(p) === anchor &&
+        (Boolean(p.changeOfEnds) ||
+          p.type === 'Sync' ||
+          p.type === 'Interval' ||
+          Boolean(p.reasons?.includes('Interval')))
+    );
+
+  sortedRalliesChrono.forEach((rally, idx) => {
+    const rSideAHalf = getRallySideAHalfFromShots(rally);
+    if (rSideAHalf !== null && rSideAHalf !== trackedSideAHalf) {
+      const prevAnchor = idx > 0 ? sortedRalliesChrono[idx - 1].rallyNumber : 0;
+      if (!hasLoggedSwitchAtAnchor(prevAnchor)) {
+        autoEndsSwitches.push({
+          kind: 'endsSwitch',
+          id: `ends_switch_${rally.id}`,
+          gameNumber: rally.gameNumber,
+          scoreAtEvent: { ...rally.scoreBefore },
+          sideAHalfAfter: rSideAHalf,
+          sortAnchor: prevAnchor,
+          timestamp: rally.timestamp - 1,
+        });
+      }
+      trackedSideAHalf = rSideAHalf;
+    }
+  });
+
+  const currentSideAHalf: 'left' | 'right' =
+    matchState.sideMapping.left === 'A' ? 'left' : 'right';
+  const lastRallyAnchor =
+    sortedRalliesChrono[sortedRalliesChrono.length - 1]?.rallyNumber ?? 0;
+  if (
+    currentSideAHalf !== trackedSideAHalf &&
+    !hasLoggedSwitchAtAnchor(lastRallyAnchor)
+  ) {
+    autoEndsSwitches.push({
+      kind: 'endsSwitch',
+      id: `ends_switch_current_${matchState.currentGame}_${matchState.scoreA}_${matchState.scoreB}`,
+      gameNumber: matchState.currentGame,
+      scoreAtEvent: { A: matchState.scoreA, B: matchState.scoreB },
+      sideAHalfAfter: currentSideAHalf,
+      sortAnchor: lastRallyAnchor,
+      timestamp: Date.now(),
+    });
+  }
+
+  const availableGames = Array.from(
+    new Set([
+      ...matchState.rallies.map((r) => r.gameNumber),
+      ...matchState.pauseEvents.map((p) => p.gameNumber),
+      ...autoEndsSwitches.map((e) => e.gameNumber),
+    ])
+  ).sort((a, b) => a - b);
+
+  const effectiveGameFilter =
+    listGameFilter === 'ALL' || availableGames.includes(listGameFilter)
+      ? listGameFilter
+      : 'ALL';
+
   const timelineAll: TimelineEntry[] = [
     ...matchState.rallies.map((rally) => ({
       kind: 'rally' as const,
@@ -329,9 +426,13 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       sortAnchor: resolvePauseSortAnchor(pause),
       timestamp: pause.timestamp,
     })),
+    ...autoEndsSwitches,
   ].sort((a, b) => {
     if (a.sortAnchor !== b.sortAnchor) return a.sortAnchor - b.sortAnchor;
-    if (a.kind !== b.kind) return a.kind === 'rally' ? -1 : 1;
+    if (a.kind !== b.kind) {
+      if (a.kind === 'rally') return -1;
+      if (b.kind === 'rally') return 1;
+    }
     return a.timestamp - b.timestamp;
   });
 
@@ -340,7 +441,9 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       ? true
       : entry.kind === 'rally'
         ? entry.rally.gameNumber === effectiveGameFilter
-        : entry.pause.gameNumber === effectiveGameFilter
+        : entry.kind === 'pause'
+          ? entry.pause.gameNumber === effectiveGameFilter
+          : entry.gameNumber === effectiveGameFilter
   );
   if (newestFirst) {
     timelineItems.reverse();
@@ -365,6 +468,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       pause.type === 'Cleaning' ||
       pause.type === 'Shuttle Change' ||
       pause.type === 'Interval' ||
+      pause.type === 'Sync' ||
       pause.type === 'Other' ||
       pause.type === 'Umpire Call' ||
       pause.type === 'Video Call'
@@ -383,6 +487,9 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     }
     if (reason === 'Interval') {
       return 'border-teal-400/50 bg-teal-500/20 text-teal-200';
+    }
+    if (reason === 'Sync') {
+      return 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200';
     }
     if (reason === 'Video Call') {
       return 'border-purple-500/40 bg-purple-500/15 text-purple-200';
@@ -515,19 +622,35 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 <h3 className="text-sm font-bold text-white">
                   {t('analyseModal.placementMapTitle')}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowAllShots((v) => !v)}
-                  className={`min-h-[34px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
-                    showAllShots
-                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                      : 'border-emerald-800/70 bg-[#061814] text-emerald-100/70'
-                  }`}
-                >
-                  {showAllShots
-                    ? t('analyseModal.showingAllStrokes')
-                    : t('analyseModal.landingPointsOnly')}
-                </button>
+                {rallyGames.length > 0 && (
+                  <div className="flex flex-wrap rounded-lg border border-emerald-900/70 bg-[#061814] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMapGameFilter('ALL')}
+                      className={`min-h-[30px] rounded-md px-2 text-xs font-semibold ${
+                        effectiveMapGameFilter === 'ALL'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-emerald-100/70 hover:text-white'
+                      }`}
+                    >
+                      {t('analyseModal.rallyList.allGames')}
+                    </button>
+                    {rallyGames.map((gNum) => (
+                      <button
+                        key={gNum}
+                        type="button"
+                        onClick={() => setMapGameFilter(gNum)}
+                        className={`min-h-[30px] rounded-md px-2 text-xs font-semibold tabular-nums ${
+                          effectiveMapGameFilter === gNum
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-emerald-100/70 hover:text-white'
+                        }`}
+                      >
+                        {t('analyseModal.gameLabel', { game: gNum })}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Filter Controls: Who Hit the Last Shot + Outcome */}
@@ -594,25 +717,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                       </>
                     )}
                   </div>
-
-                  <div className="flex rounded-lg bg-[#061814] p-0.5 border border-emerald-900/70">
-                    {(['ALL', 'IN', 'OUT', 'FAULT'] as const).map((o) => (
-                      <button
-                        key={o}
-                        type="button"
-                        onClick={() => setFilterOutcome(o)}
-                        className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
-                          filterOutcome === o
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'text-emerald-100/70 hover:text-white'
-                        }`}
-                      >
-                        {o === 'ALL'
-                          ? t('analyseModal.allOutcomes')
-                          : t(`resultModal.outcomes.${o}.label`)}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 {/* Individual Player Selector for Doubles */}
@@ -660,10 +764,11 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 )}
               </div>
 
-              {/* SVG Mini Analysis Court */}
+              {/* SVG Mini Analysis Court (always mirrors initial setup sides) */}
               {(() => {
-                const leftHalfSide = matchState.sideMapping.left;
-                const rightHalfSide = matchState.sideMapping.right;
+                const leftHalfSide: Side =
+                  matchState.config.lineup.sideAHalf === 'left' ? 'A' : 'B';
+                const rightHalfSide: Side = leftHalfSide === 'A' ? 'B' : 'A';
                 const leftHalfLabel =
                   leftHalfSide === 'A' ? sideALabel : sideBLabel;
                 const rightHalfLabel =
@@ -701,16 +806,18 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 const rightColor =
                   rightHalfSide === 'A' ? '#6EE7B7' : '#FCD34D';
 
-                const activeMapSummary =
+                const activeMapSummaryBase =
                   filterHitter === 'ALL'
                     ? t('analyseModal.allPlayersShots')
                     : t('analyseModal.shotsByPlayer', {
                         name: selectedHitterLabel,
                       });
-                const outcomeSuffix =
-                  filterOutcome !== 'ALL'
-                    ? ` · ${t(`resultModal.outcomes.${filterOutcome}.label`)}`
-                    : '';
+                const activeMapSummary =
+                  effectiveMapGameFilter === 'ALL'
+                    ? activeMapSummaryBase
+                    : `${activeMapSummaryBase} · ${t('analyseModal.gameLabel', {
+                        game: effectiveMapGameFilter,
+                      })}`;
 
                 return (
                   <div className="overflow-hidden rounded-xl border border-emerald-800/60 bg-[#06261E]">
@@ -822,7 +929,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                           fontWeight="700"
                         >
                           {activeMapSummary}
-                          {outcomeSuffix}
                         </text>
                       </g>
 
@@ -897,13 +1003,68 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     />
                   </g>
 
-                  {/* Plot shots, trajectories from origin, and landing points */}
+                  {/* Plot shots, trajectories from origin, and landing points normalized to displayed ends */}
                   {stats.filteredRallies.map((rally) => {
                     const lastShot = rally.shots[rally.shots.length - 1];
                     const originShot =
                       rally.shots.length >= 2
                         ? rally.shots[rally.shots.length - 2]
                         : null;
+
+                    const sideShot = rally.shots.find(
+                      (s) => s.side === 'A' || s.side === 'B'
+                    );
+                    let rallySideAHalf: 'left' | 'right';
+                    if (sideShot) {
+                      rallySideAHalf =
+                        sideShot.side === 'A'
+                          ? sideShot.courtHalf
+                          : sideShot.courtHalf === 'left'
+                            ? 'right'
+                            : 'left';
+                    } else {
+                      const startSideALeft =
+                        matchState.config.lineup.sideAHalf === 'left';
+                      let swaps = (rally.gameNumber - 1) % 2;
+                      const maxGames =
+                        matchState.config.rules.gamesToWin * 2 - 1;
+                      const intervalTarget = Math.ceil(
+                        matchState.config.rules.pointsPerGame / 2
+                      );
+                      if (
+                        rally.gameNumber === maxGames &&
+                        Math.max(rally.scoreBefore.A, rally.scoreBefore.B) >=
+                          intervalTarget
+                      ) {
+                        swaps = (swaps + 1) % 2;
+                      }
+                      const sideALeft =
+                        swaps === 1 ? !startSideALeft : startSideALeft;
+                      rallySideAHalf = sideALeft ? 'left' : 'right';
+                    }
+
+                    const displayedSideAHalf =
+                      leftHalfSide === 'A' ? 'left' : 'right';
+                    const shouldRotate180 =
+                      rallySideAHalf !== displayedSideAHalf;
+
+                    const originPt = originShot
+                      ? shouldRotate180
+                        ? {
+                            x: COURT_LENGTH - originShot.x,
+                            y: COURT_WIDTH - originShot.y,
+                          }
+                        : { x: originShot.x, y: originShot.y }
+                      : null;
+                    const lastPt = lastShot
+                      ? shouldRotate180
+                        ? {
+                            x: COURT_LENGTH - lastShot.x,
+                            y: COURT_WIDTH - lastShot.y,
+                          }
+                        : { x: lastShot.x, y: lastShot.y }
+                      : null;
+
                     const color =
                       rally.outcome === 'IN'
                         ? '#34D399'
@@ -913,85 +1074,45 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                             ? '#FBBF24'
                             : '#38BDF8';
 
-                    let lineEndX = lastShot?.x ?? 0;
-                    let lineEndY = lastShot?.y ?? 0;
+                    let lineEndX = lastPt?.x ?? 0;
+                    let lineEndY = lastPt?.y ?? 0;
                     let canDrawArrow = false;
-                    if (originShot && lastShot) {
-                      const dx = lastShot.x - originShot.x;
-                      const dy = lastShot.y - originShot.y;
+                    if (originPt && lastPt) {
+                      const dx = lastPt.x - originPt.x;
+                      const dy = lastPt.y - originPt.y;
                       const dist = Math.hypot(dx, dy);
                       if (dist > 6) {
                         const trim = dist > 28 ? 16 : 0;
-                        lineEndX = lastShot.x - (dx / dist) * trim;
-                        lineEndY = lastShot.y - (dy / dist) * trim;
+                        lineEndX = lastPt.x - (dx / dist) * trim;
+                        lineEndY = lastPt.y - (dy / dist) * trim;
                         canDrawArrow = true;
                       }
                     }
 
                     return (
                       <g key={rally.id}>
-                        {showAllShots &&
-                          rally.shots.map((s, idx) => {
-                            const prev = idx > 0 ? rally.shots[idx - 1] : null;
-                            return (
-                              <g key={s.id}>
-                                {prev && idx < rally.shots.length - 1 && (
-                                  <line
-                                    x1={prev.x}
-                                    y1={prev.y}
-                                    x2={s.x}
-                                    y2={s.y}
-                                    stroke="#E2E8F0"
-                                    strokeWidth={2.5}
-                                    strokeOpacity={0.28}
-                                    strokeDasharray={
-                                      s.isGhost || prev.isGhost
-                                        ? '6 6'
-                                        : undefined
-                                    }
-                                  />
-                                )}
-                                <circle
-                                  cx={s.x}
-                                  cy={s.y}
-                                  r={s.isGhost ? 10 : 12}
-                                  fill={
-                                    s.isGhost
-                                      ? 'none'
-                                      : 'rgba(255,255,255,0.28)'
-                                  }
-                                  stroke={s.isGhost ? '#94A3B8' : '#F8FAFC'}
-                                  strokeWidth={2}
-                                  strokeDasharray={
-                                    s.isGhost ? '4 4' : undefined
-                                  }
-                                />
-                              </g>
-                            );
-                          })}
-
                         {/* Trajectory line from where finishing shot was struck */}
-                        {originShot && lastShot && canDrawArrow && (
+                        {originPt && lastPt && canDrawArrow && (
                           <line
-                            x1={originShot.x}
-                            y1={originShot.y}
+                            x1={originPt.x}
+                            y1={originPt.y}
                             x2={lineEndX}
                             y2={lineEndY}
                             stroke={color}
                             strokeWidth={4.5}
                             strokeOpacity={0.8}
                             strokeDasharray={
-                              originShot.isGhost ? '10 6' : undefined
+                              originShot?.isGhost ? '10 6' : undefined
                             }
                             markerEnd={`url(#arrow-${rally.outcome})`}
                           />
                         )}
 
                         {/* Origin marker (where the finishing shot was hit from) */}
-                        {originShot && (
+                        {originPt && (
                           <circle
-                            cx={originShot.x}
-                            cy={originShot.y}
+                            cx={originPt.x}
+                            cy={originPt.y}
                             r={7.5}
                             fill="#061814"
                             stroke={color}
@@ -1000,10 +1121,10 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                         )}
 
                         {/* Landing point marker */}
-                        {lastShot && (
+                        {lastPt && (
                           <circle
-                            cx={lastShot.x}
-                            cy={lastShot.y}
+                            cx={lastPt.x}
+                            cy={lastPt.y}
                             r={16}
                             fill={color}
                             fillOpacity={0.9}
@@ -1063,12 +1184,14 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 text-xs text-emerald-100/70">
-                  <span className="text-emerald-300 font-semibold">
-                    {t('analyseModal.sideALabel')} {sideALabel}
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                    {sideALabel}
                   </span>
                   <span>·</span>
-                  <span className="text-amber-300 font-semibold">
-                    {t('analyseModal.sideBLabel')} {sideBLabel}
+                  <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                    {sideBLabel}
                   </span>
                 </div>
 
@@ -1107,7 +1230,31 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-2.5">
+                {/* Aligned Column Header */}
+                <div className="grid grid-cols-[minmax(0,1fr)_4.85rem_4.85rem_1.85rem] sm:grid-cols-[minmax(0,1fr)_5.75rem_5.75rem_2.15rem] items-center gap-x-1 sm:gap-x-1.5 rounded-lg border border-emerald-900/60 bg-[#061814] px-2 py-1.5 text-[11px] font-semibold">
+                  <span className="truncate text-emerald-100/70">
+                    {t('analyseModal.shotColumnHeader')}
+                  </span>
+                  <span
+                    className="flex items-center justify-end gap-1 border-l border-emerald-900/50 pl-1 sm:pl-1.5 text-emerald-300"
+                    title={sideALabel}
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                    <span className="truncate">{sideALabel}</span>
+                  </span>
+                  <span
+                    className="flex items-center justify-end gap-1 border-l border-emerald-900/50 pl-1 sm:pl-1.5 text-amber-300"
+                    title={sideBLabel}
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                    <span className="truncate">{sideBLabel}</span>
+                  </span>
+                  <span className="border-l border-emerald-900/50 pl-1 sm:pl-1.5 text-right text-emerald-100/70">
+                    {t('analyseModal.totalColumnHeader')}
+                  </span>
+                </div>
+
                 {SHOT_TYPES.map((type) => {
                   const full = stats.shotTypeCounts[type];
                   const bucket = getShotBucket(type);
@@ -1143,25 +1290,34 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     (full.backhand.A + full.backhand.B > 0 ||
                       full.deception.A + full.deception.B > 0);
 
-                  const renderSideStat = (
+                  const renderSideCell = (
                     side: Side,
                     count: number,
                     won: number,
-                    err: number
+                    err: number,
+                    isSubRow = false
                   ) => {
-                    if (count === 0) {
-                      return (
-                        <span>
-                          {side}: 0
-                        </span>
-                      );
-                    }
+                    const countColor =
+                      count === 0
+                        ? 'text-emerald-100/30 font-normal'
+                        : side === 'A'
+                          ? 'text-emerald-300 font-semibold'
+                          : 'text-amber-300 font-semibold';
+
                     return (
-                      <span>
-                        {side}: {count}{' '}
-                        <span className="text-[11px]">
-                          (<span className="text-emerald-300">{won}✓</span>/
-                          <span className="text-rose-300">{err}✗</span>)
+                      <span
+                        className={`flex items-baseline justify-end gap-0.5 sm:gap-1 border-l border-emerald-900/45 pl-1 sm:pl-1.5 font-mono tabular-nums ${
+                          isSubRow ? 'text-[11px]' : 'text-[11px] sm:text-xs'
+                        }`}
+                      >
+                        <span className={countColor}>{count}</span>
+                        <span className="w-[3.35rem] sm:w-[3.95rem] shrink-0 text-right text-[10px] text-emerald-100/65">
+                          {count > 0 ? (
+                            <>
+                              (<span className="text-emerald-300">{won}✓</span>/
+                              <span className="text-rose-300">{err}✗</span>)
+                            </>
+                          ) : null}
                         </span>
                       </span>
                     );
@@ -1169,55 +1325,65 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
 
                   return (
                     <div key={type} className="space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                        <span className="font-semibold text-slate-100">
+                      <div className="grid grid-cols-[minmax(0,1fr)_4.85rem_4.85rem_1.85rem] sm:grid-cols-[minmax(0,1fr)_5.75rem_5.75rem_2.15rem] items-center gap-x-1 sm:gap-x-1.5 border border-transparent px-2 text-xs">
+                        <span className="truncate font-semibold text-slate-100">
                           {t(`shotTypes.${type}`)}
                         </span>
-                        <span className="font-mono tabular-nums text-emerald-100/75">
-                          {renderSideStat('A', countA, bucket.wonA, bucket.errA)}{' '}
-                          ·{' '}
-                          {renderSideStat('B', countB, bucket.wonB, bucket.errB)}{' '}
-                          ({total})
+                        {renderSideCell('A', countA, bucket.wonA, bucket.errA)}
+                        {renderSideCell('B', countB, bucket.wonB, bucket.errB)}
+                        <span
+                          className={`border-l border-emerald-900/45 pl-1 sm:pl-1.5 text-right font-mono tabular-nums ${
+                            total === 0
+                              ? 'text-emerald-100/30'
+                              : 'font-semibold text-slate-200'
+                          }`}
+                        >
+                          {total}
                         </span>
                       </div>
-                      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#061814]">
-                        <div
-                          style={{ width: `${widthA}%` }}
-                          className="bg-emerald-400 transition-all"
-                        />
-                        <div
-                          style={{ width: `${widthB}%` }}
-                          className="bg-amber-400 transition-all"
-                        />
+                      <div className="px-2">
+                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#061814]">
+                          <div
+                            style={{ width: `${widthA}%` }}
+                            className="bg-emerald-400 transition-all"
+                          />
+                          <div
+                            style={{ width: `${widthB}%` }}
+                            className="bg-amber-400 transition-all"
+                          />
+                        </div>
                       </div>
 
                       {showGroupedSubRows && (
-                        <div className="space-y-1 rounded-lg border border-emerald-900/50 bg-[#061814] px-2.5 py-1.5">
+                        <div className="space-y-1 rounded-lg border border-emerald-900/50 bg-[#061814] px-2 py-1.5">
                           {subRows.map((sub) => {
                             const subTot = sub.data.A + sub.data.B;
                             return (
                               <div
                                 key={sub.key}
-                                className="flex flex-wrap items-center justify-between gap-1 text-[11px]"
+                                className="grid grid-cols-[minmax(0,1fr)_4.85rem_4.85rem_1.85rem] sm:grid-cols-[minmax(0,1fr)_5.75rem_5.75rem_2.15rem] items-center gap-x-1 sm:gap-x-1.5 text-[11px]"
                               >
-                                <span className={`font-semibold ${sub.badgeClass}`}>
+                                <span
+                                  className={`truncate pl-1.5 font-semibold ${sub.badgeClass}`}
+                                >
                                   {sub.label}
                                 </span>
-                                <span className="font-mono tabular-nums text-emerald-100/75">
-                                  {renderSideStat(
-                                    'A',
-                                    sub.data.A,
-                                    sub.data.wonA,
-                                    sub.data.errA
-                                  )}{' '}
-                                  ·{' '}
-                                  {renderSideStat(
-                                    'B',
-                                    sub.data.B,
-                                    sub.data.wonB,
-                                    sub.data.errB
-                                  )}{' '}
-                                  ({subTot})
+                                {renderSideCell(
+                                  'A',
+                                  sub.data.A,
+                                  sub.data.wonA,
+                                  sub.data.errA,
+                                  true
+                                )}
+                                {renderSideCell(
+                                  'B',
+                                  sub.data.B,
+                                  sub.data.wonB,
+                                  sub.data.errB,
+                                  true
+                                )}
+                                <span className="border-l border-emerald-900/45 pl-1 sm:pl-1.5 text-right font-mono tabular-nums font-medium text-emerald-100/75">
+                                  {subTot}
                                 </span>
                               </div>
                             );
@@ -1243,8 +1409,10 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                       <span className="text-emerald-100/75">
                         {t('analyseModal.gameLabel', { game: g.gameNumber })}
                       </span>
-                      <span className="font-mono font-bold text-white">
-                        {g.scoreA} – {g.scoreB}
+                      <span className="font-mono font-bold">
+                        <span className="text-emerald-300">{g.scoreA}</span>{' '}
+                        <span className="text-emerald-100/45">–</span>{' '}
+                        <span className="text-amber-300">{g.scoreB}</span>
                       </span>
                     </div>
                   ))}
@@ -1256,8 +1424,14 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                         })}{' '}
                         {!matchState.matchWinner && t('analyseModal.liveSuffix')}
                       </span>
-                      <span className="font-mono font-bold text-emerald-300">
-                        {matchState.scoreA} – {matchState.scoreB}
+                      <span className="font-mono font-bold">
+                        <span className="text-emerald-300">
+                          {matchState.scoreA}
+                        </span>{' '}
+                        <span className="text-emerald-100/45">–</span>{' '}
+                        <span className="text-amber-300">
+                          {matchState.scoreB}
+                        </span>
                       </span>
                     </div>
                   )}
@@ -1392,25 +1566,105 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     </thead>
                     <tbody className="divide-y divide-emerald-950/80">
                       {timelineItems.map((entry) => {
+                        if (entry.kind === 'endsSwitch') {
+                          const newLeftLabel =
+                            entry.sideAHalfAfter === 'left'
+                              ? sideALabel
+                              : sideBLabel;
+                          const newRightLabel =
+                            entry.sideAHalfAfter === 'left'
+                              ? sideBLabel
+                              : sideALabel;
+                          return (
+                            <tr
+                              key={entry.id}
+                              className="bg-cyan-500/[0.06] hover:bg-cyan-500/[0.11] transition-colors"
+                            >
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
+                                  <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                                  {t('analyseModal.rallyList.endsSwitchBadge')}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] text-emerald-100/60 tabular-nums">
+                                    {t('analyseModal.gameLabel', {
+                                      game: entry.gameNumber,
+                                    })}
+                                  </span>
+                                  <span className="font-mono font-bold tabular-nums text-cyan-100">
+                                    {entry.scoreAtEvent.A} –{' '}
+                                    {entry.scoreAtEvent.B}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <span className="rounded-md border border-cyan-400/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                                  {t('analyseModal.rallyList.endsSwitchBadge')}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-emerald-100/45 whitespace-nowrap">
+                                —
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-cyan-200/75 whitespace-nowrap">
+                                —
+                              </td>
+                              <td className="px-3 py-2.5 text-emerald-100/85">
+                                {t('analyseModal.rallyList.endsSwitchDetail', {
+                                  leftLabel: newLeftLabel,
+                                  rightLabel: newRightLabel,
+                                })}
+                              </td>
+                              <td className="px-3 py-2.5" />
+                            </tr>
+                          );
+                        }
+
                         if (entry.kind === 'pause') {
                           const { pause } = entry;
+                          const isSyncEvent = pause.type === 'Sync';
                           const reasons = getPauseReasonsList(pause);
-                          const secondaryNote =
-                            pause.note ||
-                            (pause.type === 'Umpire Call' ||
+                          const primaryDetail =
+                            isSyncEvent ||
+                            pause.type === 'Interval' ||
+                            reasons.includes('Interval') ||
+                            pause.type === 'Umpire Call' ||
                             pause.type === 'Video Call'
                               ? pause.detail
-                              : '');
+                              : '';
+                          const descriptionText = [
+                            primaryDetail,
+                            pause.note?.trim() || '',
+                          ]
+                            .filter(Boolean)
+                            .join(' — ') || pause.detail;
 
                           return (
                             <tr
                               key={pause.id}
-                              className="bg-amber-500/[0.06] hover:bg-amber-500/[0.11] transition-colors"
+                              className={`transition-colors ${
+                                isSyncEvent
+                                  ? 'bg-cyan-500/[0.07] hover:bg-cyan-500/[0.12]'
+                                  : 'bg-amber-500/[0.06] hover:bg-amber-500/[0.11]'
+                              }`}
                             >
                               <td className="px-3 py-2.5 whitespace-nowrap">
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
-                                  <PauseCircle className="h-3.5 w-3.5 shrink-0" />
-                                  {t('analyseModal.rallyList.pauseRowBadge')}
+                                <span
+                                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                                    isSyncEvent
+                                      ? 'text-cyan-300'
+                                      : 'text-amber-300'
+                                  }`}
+                                >
+                                  {isSyncEvent ? (
+                                    <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+                                  )}
+                                  {isSyncEvent
+                                    ? t('analyseModal.rallyList.syncRowBadge')
+                                    : t('analyseModal.rallyList.pauseRowBadge')}
                                 </span>
                               </td>
                               <td className="px-3 py-2.5 whitespace-nowrap">
@@ -1420,7 +1674,13 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                                       game: pause.gameNumber,
                                     })}
                                   </span>
-                                  <span className="font-mono font-bold text-amber-100 tabular-nums">
+                                  <span
+                                    className={`font-mono font-bold tabular-nums ${
+                                      isSyncEvent
+                                        ? 'text-cyan-100'
+                                        : 'text-amber-100'
+                                    }`}
+                                  >
                                     {pause.scoreAtEvent.A} –{' '}
                                     {pause.scoreAtEvent.B}
                                   </span>
@@ -1438,18 +1698,30 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                                       )}
                                     </span>
                                   ))}
+                                  {pause.changeOfEnds && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-cyan-400/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                                      <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
+                                      {t('analyseModal.rallyList.endsSwitchBadge')}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td className="px-3 py-2.5 text-right font-mono text-emerald-100/45 whitespace-nowrap">
                                 —
                               </td>
-                              <td className="px-3 py-2.5 text-right font-mono font-semibold text-amber-200 tabular-nums whitespace-nowrap">
+                              <td
+                                className={`px-3 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                  isSyncEvent
+                                    ? 'text-cyan-200'
+                                    : 'text-amber-200'
+                                }`}
+                              >
                                 {typeof pause.durationMs === 'number'
                                   ? formatRallyDuration(pause.durationMs)
                                   : '—'}
                               </td>
-                              <td className="px-3 py-2.5 text-emerald-100/80">
-                                {secondaryNote || pause.detail}
+                              <td className="px-3 py-2.5 text-emerald-100/85">
+                                {descriptionText}
                               </td>
                               <td className="px-3 py-2.5" />
                             </tr>
@@ -1562,38 +1834,116 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 {/* Mobile Cards */}
                 <div className="space-y-2 md:hidden">
                   {timelineItems.map((entry) => {
+                    if (entry.kind === 'endsSwitch') {
+                      const newLeftLabel =
+                        entry.sideAHalfAfter === 'left'
+                          ? sideALabel
+                          : sideBLabel;
+                      const newRightLabel =
+                        entry.sideAHalfAfter === 'left'
+                          ? sideBLabel
+                          : sideALabel;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl border border-cyan-400/40 bg-cyan-500/[0.08] p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-300">
+                                <ArrowLeftRight className="h-3.5 w-3.5" />
+                                {t('analyseModal.rallyList.endsSwitchBadge')}
+                              </span>
+                              <span className="text-[11px] text-emerald-100/60 tabular-nums">
+                                {t('analyseModal.gameLabel', {
+                                  game: entry.gameNumber,
+                                })}
+                              </span>
+                              <span className="font-mono text-sm font-bold tabular-nums text-cyan-100">
+                                {entry.scoreAtEvent.A} –{' '}
+                                {entry.scoreAtEvent.B}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-emerald-100/85">
+                            {t('analyseModal.rallyList.endsSwitchDetail', {
+                              leftLabel: newLeftLabel,
+                              rightLabel: newRightLabel,
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
                     if (entry.kind === 'pause') {
                       const { pause } = entry;
+                      const isSyncEvent = pause.type === 'Sync';
                       const reasons = getPauseReasonsList(pause);
-                      const secondaryNote =
-                        pause.note ||
-                        (pause.type === 'Umpire Call' ||
+                      const primaryDetail =
+                        isSyncEvent ||
+                        pause.type === 'Interval' ||
+                        reasons.includes('Interval') ||
+                        pause.type === 'Umpire Call' ||
                         pause.type === 'Video Call'
                           ? pause.detail
-                          : '');
+                          : '';
+                      const descriptionText = [
+                        primaryDetail,
+                        pause.note?.trim() || '',
+                      ]
+                        .filter(Boolean)
+                        .join(' — ') || pause.detail;
 
                       return (
                         <div
                           key={pause.id}
-                          className="rounded-xl border border-amber-500/35 bg-amber-500/[0.07] p-3 space-y-2"
+                          className={`rounded-xl border p-3 space-y-2 ${
+                            isSyncEvent
+                              ? 'border-cyan-400/40 bg-cyan-500/[0.08]'
+                              : 'border-amber-500/35 bg-amber-500/[0.07]'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300">
-                                <PauseCircle className="h-3.5 w-3.5" />
-                                {t('analyseModal.rallyList.pauseRowBadge')}
+                              <span
+                                className={`inline-flex items-center gap-1 text-xs font-bold ${
+                                  isSyncEvent
+                                    ? 'text-cyan-300'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {isSyncEvent ? (
+                                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                                ) : (
+                                  <PauseCircle className="h-3.5 w-3.5" />
+                                )}
+                                {isSyncEvent
+                                  ? t('analyseModal.rallyList.syncRowBadge')
+                                  : t('analyseModal.rallyList.pauseRowBadge')}
                               </span>
                               <span className="text-[11px] text-emerald-100/60 tabular-nums">
                                 {t('analyseModal.gameLabel', {
                                   game: pause.gameNumber,
                                 })}
                               </span>
-                              <span className="font-mono text-sm font-bold text-amber-100 tabular-nums">
+                              <span
+                                className={`font-mono text-sm font-bold tabular-nums ${
+                                  isSyncEvent
+                                    ? 'text-cyan-100'
+                                    : 'text-amber-100'
+                                }`}
+                              >
                                 {pause.scoreAtEvent.A} –{' '}
                                 {pause.scoreAtEvent.B}
                               </span>
                             </div>
-                            <span className="font-mono text-xs font-semibold text-amber-200 tabular-nums">
+                            <span
+                              className={`font-mono text-xs font-semibold tabular-nums ${
+                                isSyncEvent
+                                  ? 'text-cyan-200'
+                                  : 'text-amber-200'
+                              }`}
+                            >
                               {typeof pause.durationMs === 'number'
                                 ? formatRallyDuration(pause.durationMs)
                                 : '—'}
@@ -1611,11 +1961,17 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                                 )}
                               </span>
                             ))}
+                            {pause.changeOfEnds && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-cyan-400/50 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                                <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
+                                {t('analyseModal.rallyList.endsSwitchBadge')}
+                              </span>
+                            )}
                           </div>
 
-                          {(secondaryNote || pause.detail) && (
-                            <div className="text-[11px] text-emerald-100/75">
-                              {secondaryNote || pause.detail}
+                          {descriptionText && (
+                            <div className="text-[11px] text-emerald-100/85">
+                              {descriptionText}
                             </div>
                           )}
                         </div>

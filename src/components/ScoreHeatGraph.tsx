@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Flame, TrendingDown, TrendingUp } from 'lucide-react';
+import { Eye, Flame, TrendingUp } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { MatchState, RallyRecord, Side } from '../types/match';
 
@@ -13,12 +13,17 @@ interface ScoreHeatGraphProps {
 interface HeatPoint {
   index: number;
   rally: RallyRecord;
-  diff: number; // score(focus) - score(opponent)
-  wonByFocus: boolean;
-  heat: number; // [-1, +1] rolling momentum intensity
-  streak: number; // +N for focus streak, -N for opponent streak
-  isMomentumShift: boolean; // point winner switched sides vs previous scored rally
-  isLeadChange: boolean; // leader changed across 0 (or tied -> new leader after prev leader)
+  gameNumber: number;
+  isGameStart: boolean;
+  prevScoreA: number;
+  prevScoreB: number;
+  scoreA: number;
+  scoreB: number;
+  wonByA: boolean;
+  heat: number; // [-1 (Side B momentum), +1 (Side A momentum)]
+  streakAOrB: number; // +N for Side A streak, -N for Side B streak
+  isMomentumShift: boolean;
+  isLeadChange: boolean;
   isIntervalPoint: boolean;
 }
 
@@ -28,29 +33,29 @@ interface RunSummary {
   toScore: string;
 }
 
+interface GameSegment {
+  gameNumber: number;
+  startStepIndex: number; // 0-based index of first rally in this set
+  startScoreA: number;
+  startScoreB: number;
+  points: HeatPoint[];
+}
+
 function heatToColor(heat: number): string {
   const clamped = Math.max(-1, Math.min(1, heat));
   if (clamped >= 0) {
-    // Neutral slate (#233A34) -> Emerald (#10B981) -> Bright Mint (#34D399)
+    // Neutral slate (#233A34) -> Side A Emerald (#34D399)
     const t = clamped;
     const r = Math.round(35 + (52 - 35) * t);
     const g = Math.round(58 + (211 - 58) * t);
     const b = Math.round(52 + (153 - 52) * t);
     return `rgb(${r}, ${g}, ${b})`;
   }
-  // Neutral slate (#233A34) -> Amber (#F59E0B) -> Hot Rose (#F43F5E)
+  // Neutral slate (#233A34) -> Side B Amber (#FBBF24)
   const t = Math.abs(clamped);
-  if (t <= 0.5) {
-    const k = t * 2;
-    const r = Math.round(35 + (245 - 35) * k);
-    const g = Math.round(58 + (158 - 58) * k);
-    const b = Math.round(52 + (11 - 52) * k);
-    return `rgb(${r}, ${g}, ${b})`;
-  }
-  const k = (t - 0.5) * 2;
-  const r = Math.round(245 + (244 - 245) * k);
-  const g = Math.round(158 + (63 - 158) * k);
-  const b = Math.round(11 + (94 - 11) * k);
+  const r = Math.round(35 + (251 - 35) * t);
+  const g = Math.round(58 + (191 - 58) * t);
+  const b = Math.round(52 + (36 - 52) * t);
   return `rgb(${r}, ${g}, ${b})`;
 }
 
@@ -61,120 +66,81 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
   onPreviewRally,
 }) => {
   const { t } = useI18n();
-  const [perspectiveSide, setPerspectiveSide] = useState<Side>('A');
-
-  const gamesWithRallies = useMemo(() => {
-    const setNums = new Set<number>();
-    matchState.rallies.forEach((r) => {
-      if (r.outcome !== 'LET' && r.winningSide) {
-        setNums.add(r.gameNumber);
-      }
-    });
-    if (setNums.size === 0) {
-      setNums.add(matchState.currentGame);
-    }
-    return Array.from(setNums).sort((a, b) => a - b);
-  }, [matchState.rallies, matchState.currentGame]);
-
-  const [selectedGame, setSelectedGame] = useState<number>(() => {
-    if (gamesWithRallies.includes(matchState.currentGame)) {
-      return matchState.currentGame;
-    }
-    return gamesWithRallies[gamesWithRallies.length - 1] ?? 1;
-  });
-
-  const activeGame = gamesWithRallies.includes(selectedGame)
-    ? selectedGame
-    : gamesWithRallies[gamesWithRallies.length - 1] ?? 1;
-
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
 
   const analysis = useMemo(() => {
     const scoredRallies = matchState.rallies
-      .filter(
-        (r) =>
-          r.gameNumber === activeGame &&
-          r.outcome !== 'LET' &&
-          r.winningSide !== null
-      )
+      .filter((r) => r.outcome !== 'LET' && r.winningSide !== null)
       .sort((a, b) => a.rallyNumber - b.rallyNumber);
 
     const intervalTarget = Math.ceil(matchState.config.rules.pointsPerGame / 2);
-    let intervalMarked = false;
+    const intervalMarkedGames = new Set<number>();
 
     const points: HeatPoint[] = [];
+    const gameSegments: GameSegment[] = [];
+
     let currentStreak = 0;
     let prevLeader: Side | null = null;
     let leadChanges = 0;
     let momentumShifts = 0;
 
-    let bestFocusRun: RunSummary | null = null;
-    let bestOppRun: RunSummary | null = null;
-
+    let bestARun: RunSummary | null = null;
+    let bestBRun: RunSummary | null = null;
     let runStartIdx = 0;
 
-    const formatScoreForSide = (s: { A: number; B: number }, focus: Side) =>
-      focus === 'A' ? `${s.A}–${s.B}` : `${s.B}–${s.A}`;
+    const formatScore = (s: { A: number; B: number }) => `${s.A}–${s.B}`;
 
     scoredRallies.forEach((rally, idx) => {
-      const wonByFocus = rally.winningSide === perspectiveSide;
-      const focusScore =
-        perspectiveSide === 'A' ? rally.scoreAfter.A : rally.scoreAfter.B;
-      const oppScore =
-        perspectiveSide === 'A' ? rally.scoreAfter.B : rally.scoreAfter.A;
-      const diff = focusScore - oppScore;
+      const wonByA = rally.winningSide === 'A';
+      const scoreA = rally.scoreAfter.A;
+      const scoreB = rally.scoreAfter.B;
+      const prevRally = idx > 0 ? scoredRallies[idx - 1] : null;
+      const isGameStart =
+        idx === 0 || prevRally?.gameNumber !== rally.gameNumber;
 
-      // Streak calculation
-      const prevWon = idx > 0 ? scoredRallies[idx - 1].winningSide === perspectiveSide : null;
-      const isMomentumShift = idx > 0 && prevWon !== wonByFocus;
-      if (isMomentumShift) {
-        momentumShifts += 1;
+      if (isGameStart) {
+        currentStreak = 0;
+        prevLeader = null;
+        runStartIdx = idx;
       }
 
-      if (wonByFocus) {
+      const prevWonByAInGame =
+        !isGameStart && prevRally ? prevRally.winningSide === 'A' : null;
+      const isMomentumShift =
+        !isGameStart && prevWonByAInGame !== null && prevWonByAInGame !== wonByA;
+      if (isMomentumShift) {
+        momentumShifts += 1;
+        runStartIdx = idx;
+      }
+
+      if (wonByA) {
         currentStreak = currentStreak > 0 ? currentStreak + 1 : 1;
       } else {
         currentStreak = currentStreak < 0 ? currentStreak - 1 : -1;
       }
 
-      if (idx === 0 || isMomentumShift) {
-        runStartIdx = idx;
-      }
-
-      // Check longest runs
       const runStartRally = scoredRallies[runStartIdx];
       if (currentStreak > 0) {
-        if (!bestFocusRun || currentStreak > bestFocusRun.length) {
-          bestFocusRun = {
+        if (!bestARun || currentStreak > bestARun.length) {
+          bestARun = {
             length: currentStreak,
-            fromScore: formatScoreForSide(
-              runStartRally.scoreBefore,
-              perspectiveSide
-            ),
-            toScore: formatScoreForSide(rally.scoreAfter, perspectiveSide),
+            fromScore: formatScore(runStartRally.scoreBefore),
+            toScore: formatScore(rally.scoreAfter),
           };
         }
       } else {
-        const oppLen = Math.abs(currentStreak);
-        if (!bestOppRun || oppLen > bestOppRun.length) {
-          bestOppRun = {
-            length: oppLen,
-            fromScore: formatScoreForSide(
-              runStartRally.scoreBefore,
-              perspectiveSide
-            ),
-            toScore: formatScoreForSide(rally.scoreAfter, perspectiveSide),
+        const bLen = Math.abs(currentStreak);
+        if (!bestBRun || bLen > bestBRun.length) {
+          bestBRun = {
+            length: bLen,
+            fromScore: formatScore(runStartRally.scoreBefore),
+            toScore: formatScore(rally.scoreAfter),
           };
         }
       }
 
-      // Lead change tracking (when actual non-tied leader flips to the other side)
       const currentLeader: Side | null =
-        rally.scoreAfter.A > rally.scoreAfter.B
-          ? 'A'
-          : rally.scoreAfter.B > rally.scoreAfter.A
-            ? 'B'
-            : null;
+        scoreA > scoreB ? 'A' : scoreB > scoreA ? 'B' : null;
       let isLeadChange = false;
       if (currentLeader !== null) {
         if (prevLeader !== null && currentLeader !== prevLeader) {
@@ -184,8 +150,7 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
         prevLeader = currentLeader;
       }
 
-      // Weighted rolling momentum heat over recent window (last 4 rallies + subtle forward neighbor)
-      // Weights emphasize immediate run + local cluster so strong/weak phases pop clearly
+      // Rolling momentum heat within the same set (+1 = Side A surge, -1 = Side B surge)
       const weights: Array<[number, number]> = [
         [0, 0.42],
         [-1, 0.28],
@@ -197,62 +162,83 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
       let weightTotal = 0;
       weights.forEach(([offset, w]) => {
         const target = scoredRallies[idx + offset];
-        if (!target) return;
-        const val = target.winningSide === perspectiveSide ? 1 : -1;
+        if (!target || target.gameNumber !== rally.gameNumber) return;
+        const val = target.winningSide === 'A' ? 1 : -1;
         weightedSum += val * w;
         weightTotal += w;
       });
       const rawHeat = weightTotal > 0 ? weightedSum / weightTotal : 0;
-      // Amplify slightly when on a 3+ streak for crisp visual contrast
       const streakBoost =
         Math.abs(currentStreak) >= 3
-          ? Math.sign(currentStreak) * Math.min(0.2, (Math.abs(currentStreak) - 2) * 0.07)
+          ? Math.sign(currentStreak) *
+            Math.min(0.2, (Math.abs(currentStreak) - 2) * 0.07)
           : 0;
       const heat = Math.max(-1, Math.min(1, rawHeat + streakBoost));
 
       let isIntervalPoint = false;
       if (
-        !intervalMarked &&
-        Math.max(rally.scoreAfter.A, rally.scoreAfter.B) === intervalTarget
+        !intervalMarkedGames.has(rally.gameNumber) &&
+        Math.max(scoreA, scoreB) === intervalTarget
       ) {
-        intervalMarked = true;
+        intervalMarkedGames.add(rally.gameNumber);
         isIntervalPoint = true;
       }
 
-      points.push({
+      const point: HeatPoint = {
         index: idx,
         rally,
-        diff,
-        wonByFocus,
+        gameNumber: rally.gameNumber,
+        isGameStart,
+        prevScoreA: rally.scoreBefore.A,
+        prevScoreB: rally.scoreBefore.B,
+        scoreA,
+        scoreB,
+        wonByA,
         heat,
-        streak: currentStreak,
+        streakAOrB: currentStreak,
         isMomentumShift,
         isLeadChange,
         isIntervalPoint,
-      });
+      };
+      points.push(point);
+
+      if (isGameStart) {
+        gameSegments.push({
+          gameNumber: rally.gameNumber,
+          startStepIndex: idx,
+          startScoreA: rally.scoreBefore.A,
+          startScoreB: rally.scoreBefore.B,
+          points: [point],
+        });
+      } else {
+        gameSegments[gameSegments.length - 1].points.push(point);
+      }
     });
 
-    const maxAbsDiff = Math.max(
-      3,
-      ...points.map((p) => Math.abs(p.diff))
+    const maxScore = Math.max(
+      5,
+      ...points.map((p) => Math.max(p.scoreA, p.scoreB, p.prevScoreA, p.prevScoreB))
     );
 
-    const lastRally = scoredRallies[scoredRallies.length - 1];
-    const finalScoreText = lastRally
-      ? `${lastRally.scoreAfter.A} – ${lastRally.scoreAfter.B}`
-      : '0 – 0';
+    const scoreSummaryParts = gameSegments.map((seg) => {
+      const last = seg.points[seg.points.length - 1];
+      return `${last.scoreA}–${last.scoreB}`;
+    });
+    const matchScoreText =
+      scoreSummaryParts.length > 0 ? scoreSummaryParts.join(' · ') : '0 – 0';
 
     return {
       points,
-      maxAbsDiff,
-      bestFocusRun: bestFocusRun as RunSummary | null,
-      bestOppRun: bestOppRun as RunSummary | null,
+      gameSegments,
+      maxScore,
+      bestARun: bestARun as RunSummary | null,
+      bestBRun: bestBRun as RunSummary | null,
       leadChanges,
       momentumShifts,
       intervalTarget,
-      finalScoreText,
+      matchScoreText,
     };
-  }, [matchState, activeGame, perspectiveSide]);
+  }, [matchState]);
 
   const activeInspectIndex =
     inspectedIndex !== null && inspectedIndex < analysis.points.length
@@ -261,71 +247,157 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
   const inspectedPoint =
     activeInspectIndex !== null ? analysis.points[activeInspectIndex] : null;
 
-  const focusLabel = perspectiveSide === 'A' ? sideALabel : sideBLabel;
-  const oppLabel = perspectiveSide === 'A' ? sideBLabel : sideALabel;
-
   // SVG Layout Constants
   const SVG_W = 760;
-  const SVG_H = 236;
-  const PAD_L = 38;
-  const PAD_R = 16;
-  const PAD_T = 22;
-  const CHART_H = 128; // Differential curve height
-  const ZERO_Y = PAD_T + CHART_H / 2;
-  const HEAT_Y = PAD_T + CHART_H + 18;
-  const HEAT_H = 32;
+  const SVG_H = 252;
+  const PAD_L = 36;
+  const PAD_R = 26;
+  const PAD_T = 26;
+  const CHART_H = 138;
+  const PLOT_BOTTOM_Y = PAD_T + CHART_H;
+  const HEAT_Y = PLOT_BOTTOM_Y + 18;
+  const HEAT_H = 28;
   const AXIS_Y = HEAT_Y + HEAT_H + 18;
 
   const plotW = SVG_W - PAD_L - PAD_R;
   const count = analysis.points.length;
 
   const getXForStep = (stepZeroBased: number) => {
-    // stepZeroBased: 0 is start (0-0), 1..count are scored rallies
     if (count === 0) return PAD_L;
     return PAD_L + (stepZeroBased / count) * plotW;
   };
 
-  const getYForDiff = (diff: number) => {
-    const ratio = diff / analysis.maxAbsDiff;
-    return ZERO_Y - ratio * (CHART_H / 2 - 8);
+  const getYForScore = (score: number) => {
+    const ratio = score / analysis.maxScore;
+    return PLOT_BOTTOM_Y - ratio * CHART_H;
   };
 
-  const curvePoints = [
-    { x: getXForStep(0), y: ZERO_Y },
-    ...analysis.points.map((pt) => ({
-      x: getXForStep(pt.index + 1),
-      y: getYForDiff(pt.diff),
-    })),
-  ];
+  const buildPath = (pts: Array<{ x: number; y: number }>) =>
+    pts
+      .map(
+        (p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
+      )
+      .join(' ');
 
-  const linePath = curvePoints
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
+  // Build per-set curves & gap polygons so set resets don't slash diagonally across set dividers
+  const segmentVisuals = analysis.gameSegments.map((seg) => {
+    const ptsA = [
+      {
+        x: getXForStep(seg.startStepIndex),
+        y: getYForScore(seg.startScoreA),
+      },
+      ...seg.points.map((pt) => ({
+        x: getXForStep(pt.index + 1),
+        y: getYForScore(pt.scoreA),
+      })),
+    ];
+    const ptsB = [
+      {
+        x: getXForStep(seg.startStepIndex),
+        y: getYForScore(seg.startScoreB),
+      },
+      ...seg.points.map((pt) => ({
+        x: getXForStep(pt.index + 1),
+        y: getYForScore(pt.scoreB),
+      })),
+    ];
 
-  const areaPath =
-    curvePoints.length > 1
-      ? `${linePath} L ${curvePoints[curvePoints.length - 1].x.toFixed(1)} ${ZERO_Y.toFixed(1)} L ${curvePoints[0].x.toFixed(1)} ${ZERO_Y.toFixed(1)} Z`
-      : '';
+    const gaps: Array<{
+      key: string;
+      points: string;
+      leader: Side;
+      crossPoint?: { x: number; y: number };
+    }> = [];
+
+    seg.points.forEach((pt) => {
+      const x0 = getXForStep(pt.index);
+      const x1 = getXForStep(pt.index + 1);
+      const a0 = pt.prevScoreA;
+      const a1 = pt.scoreA;
+      const b0 = pt.prevScoreB;
+      const b1 = pt.scoreB;
+      const yA0 = getYForScore(a0);
+      const yA1 = getYForScore(a1);
+      const yB0 = getYForScore(b0);
+      const yB1 = getYForScore(b1);
+
+      const d0 = a0 - b0;
+      const d1 = a1 - b1;
+
+      if (d0 * d1 < 0) {
+        const t = (b0 - a0) / (a1 - a0 - (b1 - b0));
+        const xCross = x0 + (x1 - x0) * t;
+        const yCross = getYForScore(a0 + (a1 - a0) * t);
+
+        gaps.push({
+          key: `gap_${pt.rally.id}_1`,
+          points: `${x0.toFixed(1)},${yA0.toFixed(1)} ${xCross.toFixed(1)},${yCross.toFixed(1)} ${x0.toFixed(1)},${yB0.toFixed(1)}`,
+          leader: d0 > 0 ? 'A' : 'B',
+        });
+        gaps.push({
+          key: `gap_${pt.rally.id}_2`,
+          points: `${xCross.toFixed(1)},${yCross.toFixed(1)} ${x1.toFixed(1)},${yA1.toFixed(1)} ${x1.toFixed(1)},${yB1.toFixed(1)}`,
+          leader: d1 > 0 ? 'A' : 'B',
+          crossPoint: { x: xCross, y: yCross },
+        });
+      } else if (d0 !== 0 || d1 !== 0) {
+        const leader: Side = d0 + d1 >= 0 ? 'A' : 'B';
+        gaps.push({
+          key: `gap_${pt.rally.id}`,
+          points: `${x0.toFixed(1)},${yA0.toFixed(1)} ${x1.toFixed(1)},${yA1.toFixed(1)} ${x1.toFixed(1)},${yB1.toFixed(1)} ${x0.toFixed(1)},${yB0.toFixed(1)}`,
+          leader,
+        });
+      }
+    });
+
+    return {
+      gameNumber: seg.gameNumber,
+      startStepIndex: seg.startStepIndex,
+      pathA: buildPath(ptsA),
+      pathB: buildPath(ptsB),
+      gaps,
+    };
+  });
+
+  // Mid-scale horizontal reference line (prefer official interval target if within range)
+  const midRefScore =
+    analysis.intervalTarget > 2 && analysis.intervalTarget < analysis.maxScore
+      ? analysis.intervalTarget
+      : Math.round(analysis.maxScore / 2);
+
+  // End-of-match score badges at right end of final curves
+  const lastPt = analysis.points[analysis.points.length - 1];
+  const finalX = lastPt ? getXForStep(lastPt.index + 1) : PAD_L;
+  let endLabelYA = lastPt ? getYForScore(lastPt.scoreA) : PLOT_BOTTOM_Y;
+  let endLabelYB = lastPt ? getYForScore(lastPt.scoreB) : PLOT_BOTTOM_Y;
+  if (lastPt && Math.abs(endLabelYA - endLabelYB) < 13) {
+    const midY = (endLabelYA + endLabelYB) / 2;
+    if (lastPt.scoreA >= lastPt.scoreB) {
+      endLabelYA = midY - 7;
+      endLabelYB = midY + 7;
+    } else {
+      endLabelYB = midY - 7;
+      endLabelYA = midY + 7;
+    }
+  }
 
   const playerNameById = useMemo(
     () => new Map(matchState.config.players.map((p) => [p.id, p.name] as const)),
     [matchState.config.players]
   );
 
-  const uid = `heat_${activeGame}_${perspectiveSide}`;
-
   return (
     <div className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-4 space-y-3.5">
-      {/* Header & Controls */}
+      {/* Header & Legend */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Flame className="h-4 w-4 text-amber-400 shrink-0" />
             <h3 className="text-sm font-bold text-white">
               {t('analyseModal.heatGraph.title')}
             </h3>
             <span className="rounded-md border border-emerald-800/80 bg-[#061814] px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300 tabular-nums">
-              {analysis.finalScoreText}
+              {analysis.matchScoreText}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-emerald-100/65">
@@ -333,60 +405,21 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Game Switcher */}
-          {gamesWithRallies.length > 1 && (
-            <div className="flex rounded-lg border border-emerald-900/70 bg-[#061814] p-0.5">
-              {gamesWithRallies.map((gNum) => (
-                <button
-                  key={gNum}
-                  type="button"
-                  onClick={() => {
-                    setSelectedGame(gNum);
-                    setInspectedIndex(null);
-                  }}
-                  className={`min-h-[30px] rounded-md px-2.5 text-xs font-semibold tabular-nums transition-colors ${
-                    activeGame === gNum
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'text-emerald-100/70 hover:text-white'
-                  }`}
-                >
-                  {t('analyseModal.gameLabel', { game: gNum })}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Perspective Switcher */}
-          <div className="flex items-center gap-1 rounded-lg border border-emerald-900/70 bg-[#061814] p-0.5">
-            <span className="hidden pl-2 pr-1 text-[11px] text-emerald-100/60 sm:inline">
-              {t('analyseModal.heatGraph.perspectiveLabel')}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPerspectiveSide('A')}
-              className={`min-h-[30px] max-w-[140px] truncate rounded-md px-2.5 text-xs font-semibold transition-colors ${
-                perspectiveSide === 'A'
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-emerald-100/75 hover:text-white'
-              }`}
-              title={sideALabel}
-            >
+        {/* Curve Color Legend (Side A & Side B) */}
+        <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-emerald-900/70 bg-[#061814] px-2.5 py-1.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0" />
+            <span className="max-w-[130px] truncate" title={sideALabel}>
               {sideALabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPerspectiveSide('B')}
-              className={`min-h-[30px] max-w-[140px] truncate rounded-md px-2.5 text-xs font-semibold transition-colors ${
-                perspectiveSide === 'B'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'text-emerald-100/75 hover:text-white'
-              }`}
-              title={sideBLabel}
-            >
+            </span>
+          </span>
+          <span className="text-emerald-800">vs</span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shrink-0" />
+            <span className="max-w-[130px] truncate" title={sideBLabel}>
               {sideBLabel}
-            </button>
-          </div>
+            </span>
+          </span>
         </div>
       </div>
 
@@ -403,49 +436,19 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300/90">
                   <TrendingUp className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">
-                    {t('analyseModal.heatGraph.bestRunLabel')} ({focusLabel})
+                    {t('analyseModal.heatGraph.bestRunLabel')} ({sideALabel})
                   </span>
                 </div>
                 <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
-                  {analysis.bestFocusRun ? (
+                  {analysis.bestARun ? (
                     <>
                       {t('analyseModal.heatGraph.streakValue', {
-                        count: analysis.bestFocusRun.length,
+                        count: analysis.bestARun.length,
                       })}{' '}
                       <span className="text-xs font-normal text-emerald-200/75">
                         {t('analyseModal.heatGraph.scoreRange', {
-                          from: analysis.bestFocusRun.fromScore,
-                          to: analysis.bestFocusRun.toScore,
-                        })}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-xs text-emerald-100/50">
-                      {t('analyseModal.heatGraph.noneYet')}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-[#061814] px-3.5 py-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-300/90">
-                  <TrendingDown className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {t('analyseModal.heatGraph.worstRunLabel')} ({oppLabel})
-                  </span>
-                </div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
-                  {analysis.bestOppRun ? (
-                    <>
-                      {t('analyseModal.heatGraph.streakValue', {
-                        count: analysis.bestOppRun.length,
-                      })}{' '}
-                      <span className="text-xs font-normal text-rose-200/75">
-                        {t('analyseModal.heatGraph.scoreRange', {
-                          from: analysis.bestOppRun.fromScore,
-                          to: analysis.bestOppRun.toScore,
+                          from: analysis.bestARun.fromScore,
+                          to: analysis.bestARun.toScore,
                         })}
                       </span>
                     </>
@@ -460,7 +463,37 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
 
             <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-[#061814] px-3.5 py-2.5">
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-amber-300/90 truncate">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300/90">
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {t('analyseModal.heatGraph.bestRunLabel')} ({sideBLabel})
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+                  {analysis.bestBRun ? (
+                    <>
+                      {t('analyseModal.heatGraph.streakValue', {
+                        count: analysis.bestBRun.length,
+                      })}{' '}
+                      <span className="text-xs font-normal text-amber-200/75">
+                        {t('analyseModal.heatGraph.scoreRange', {
+                          from: analysis.bestBRun.fromScore,
+                          to: analysis.bestBRun.toScore,
+                        })}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs text-emerald-100/50">
+                      {t('analyseModal.heatGraph.noneYet')}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-800/60 bg-[#061814] px-3.5 py-2.5">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-emerald-100/75 truncate">
                   {t('analyseModal.heatGraph.shiftsLabel')}
                 </div>
                 <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
@@ -473,151 +506,168 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
             </div>
           </div>
 
-          {/* Interactive SVG Momentum & Heat Chart */}
+          {/* Interactive Full-Match Dual-Curve Chart & Momentum Strip */}
           <div className="rounded-xl border border-emerald-900/70 bg-[#061814] p-2.5 sm:p-3">
             <svg
               viewBox={`0 0 ${SVG_W} ${SVG_H}`}
               className="h-auto w-full select-none overflow-visible"
               onMouseLeave={() => setInspectedIndex(null)}
             >
-              <defs>
-                <clipPath id={`${uid}_above`}>
-                  <rect
-                    x={PAD_L}
-                    y={PAD_T - 6}
-                    width={plotW + 8}
-                    height={ZERO_Y - (PAD_T - 6)}
-                  />
-                </clipPath>
-                <clipPath id={`${uid}_below`}>
-                  <rect
-                    x={PAD_L}
-                    y={ZERO_Y}
-                    width={plotW + 8}
-                    height={PAD_T + CHART_H + 6 - ZERO_Y}
-                  />
-                </clipPath>
-                <linearGradient id={`${uid}_posGrad`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#34D399" stopOpacity="0.62" />
-                  <stop offset="100%" stopColor="#10B981" stopOpacity="0.1" />
-                </linearGradient>
-                <linearGradient id={`${uid}_negGrad`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.12" />
-                  <stop offset="100%" stopColor="#F43F5E" stopOpacity="0.62" />
-                </linearGradient>
-              </defs>
-
-              {/* Horizontal Gridlines & Labels */}
+              {/* Horizontal Score Gridlines & Labels */}
               <line
                 x1={PAD_L}
-                y1={getYForDiff(analysis.maxAbsDiff)}
+                y1={getYForScore(analysis.maxScore)}
                 x2={SVG_W - PAD_R}
-                y2={getYForDiff(analysis.maxAbsDiff)}
+                y2={getYForScore(analysis.maxScore)}
                 stroke="#134E4A"
                 strokeWidth={1}
                 strokeDasharray="3 4"
-                opacity={0.55}
+                opacity={0.6}
               />
               <text
                 x={PAD_L - 6}
-                y={getYForDiff(analysis.maxAbsDiff) + 3.5}
+                y={getYForScore(analysis.maxScore) + 3.5}
                 textAnchor="end"
-                fill="#6EE7B7"
+                fill="#94A3B8"
                 fontSize={10}
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight={600}
               >
-                +{analysis.maxAbsDiff}
+                {analysis.maxScore}
               </text>
+
+              {midRefScore > 0 && midRefScore < analysis.maxScore && (
+                <>
+                  <line
+                    x1={PAD_L}
+                    y1={getYForScore(midRefScore)}
+                    x2={SVG_W - PAD_R}
+                    y2={getYForScore(midRefScore)}
+                    stroke="#0F766E"
+                    strokeWidth={1}
+                    strokeDasharray="3 4"
+                    opacity={0.55}
+                  />
+                  <text
+                    x={PAD_L - 6}
+                    y={getYForScore(midRefScore) + 3.5}
+                    textAnchor="end"
+                    fill="#5EEAD4"
+                    fontSize={10}
+                    fontFamily="JetBrains Mono, monospace"
+                    fontWeight={600}
+                  >
+                    {midRefScore}
+                  </text>
+                </>
+              )}
 
               <line
                 x1={PAD_L}
-                y1={ZERO_Y}
+                y1={PLOT_BOTTOM_Y}
                 x2={SVG_W - PAD_R}
-                y2={ZERO_Y}
-                stroke="#94A3B8"
-                strokeWidth={1.25}
-                strokeDasharray="5 4"
-                opacity={0.65}
+                y2={PLOT_BOTTOM_Y}
+                stroke="#334155"
+                strokeWidth={1.1}
+                opacity={0.75}
               />
               <text
                 x={PAD_L - 6}
-                y={ZERO_Y + 3.5}
+                y={PLOT_BOTTOM_Y + 3.5}
                 textAnchor="end"
-                fill="#CBD5E1"
+                fill="#94A3B8"
                 fontSize={10}
                 fontFamily="JetBrains Mono, monospace"
-                fontWeight={700}
+                fontWeight={600}
               >
                 0
               </text>
 
-              <line
-                x1={PAD_L}
-                y1={getYForDiff(-analysis.maxAbsDiff)}
-                x2={SVG_W - PAD_R}
-                y2={getYForDiff(-analysis.maxAbsDiff)}
-                stroke="#7F1D1D"
-                strokeWidth={1}
-                strokeDasharray="3 4"
-                opacity={0.55}
-              />
-              <text
-                x={PAD_L - 6}
-                y={getYForDiff(-analysis.maxAbsDiff) + 3.5}
-                textAnchor="end"
-                fill="#FDA4AF"
-                fontSize={10}
-                fontFamily="JetBrains Mono, monospace"
-                fontWeight={600}
-              >
-                -{analysis.maxAbsDiff}
-              </text>
+              {/* Shaded Lead Gap Between Curve A and Curve B (Per Set) */}
+              <g pointerEvents="none">
+                {segmentVisuals.map((seg) =>
+                  seg.gaps.map((poly) => (
+                    <polygon
+                      key={poly.key}
+                      points={poly.points}
+                      fill={poly.leader === 'A' ? '#10B981' : '#F59E0B'}
+                      fillOpacity={0.14}
+                    />
+                  ))
+                )}
+              </g>
 
-              {/* Area Fills Split Cleanly Across Zero */}
-              {areaPath && (
-                <>
-                  <path
-                    d={areaPath}
-                    fill={`url(#${uid}_posGrad)`}
-                    clipPath={`url(#${uid}_above)`}
-                  />
-                  <path
-                    d={areaPath}
-                    fill={`url(#${uid}_negGrad)`}
-                    clipPath={`url(#${uid}_below)`}
-                  />
-                </>
-              )}
+              {/* Set / Game Boundary Divider Lines (Set 2, Set 3, ...) */}
+              {analysis.gameSegments.slice(1).map((seg) => {
+                const gx = getXForStep(seg.startStepIndex);
+                return (
+                  <g key={`game_div_${seg.gameNumber}`} pointerEvents="none">
+                    <line
+                      x1={gx}
+                      y1={PAD_T - 4}
+                      x2={gx}
+                      y2={HEAT_Y + HEAT_H}
+                      stroke="#38BDF8"
+                      strokeWidth={1.75}
+                      strokeDasharray="5 3"
+                      opacity={0.85}
+                    />
+                    <rect
+                      x={gx - 20}
+                      y={PAD_T - 20}
+                      width={40}
+                      height={15}
+                      rx={4}
+                      fill="#0369A1"
+                      stroke="#38BDF8"
+                      strokeWidth={0.8}
+                      strokeOpacity={0.7}
+                    />
+                    <text
+                      x={gx}
+                      y={PAD_T - 9.5}
+                      textAnchor="middle"
+                      fill="#E0F2FE"
+                      fontSize={9}
+                      fontWeight={700}
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {t('analyseModal.heatGraph.setMarker', {
+                        game: seg.gameNumber,
+                      })}
+                    </text>
+                  </g>
+                );
+              })}
 
-              {/* Interval Marker Line (e.g. 11 pts) */}
+              {/* 11-Point Interval Marker Lines (Every Set) */}
               {analysis.points
                 .filter((pt) => pt.isIntervalPoint)
                 .map((pt) => {
                   const ix = getXForStep(pt.index + 1);
                   return (
-                    <g key={`interval_${pt.rally.id}`}>
+                    <g key={`interval_${pt.rally.id}`} pointerEvents="none">
                       <line
                         x1={ix}
                         y1={PAD_T - 4}
                         x2={ix}
                         y2={HEAT_Y + HEAT_H}
                         stroke="#2DD4BF"
-                        strokeWidth={1.5}
+                        strokeWidth={1.4}
                         strokeDasharray="4 3"
                         opacity={0.75}
                       />
                       <rect
                         x={ix - 18}
-                        y={PAD_T - 18}
+                        y={PAD_T - 20}
                         width={36}
-                        height={14}
+                        height={15}
                         rx={4}
                         fill="#0F766E"
                       />
                       <text
                         x={ix}
-                        y={PAD_T - 8}
+                        y={PAD_T - 9.5}
                         textAnchor="middle"
                         fill="#CCFBF1"
                         fontSize={9}
@@ -632,49 +682,117 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                   );
                 })}
 
-              {/* Main Lead Differential Curve */}
-              {linePath && (
-                <path
-                  d={linePath}
-                  fill="none"
-                  stroke="#E2E8F0"
-                  strokeWidth={2.2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+              {/* Simultaneous Score Curves: Side A (Emerald) & Side B (Amber) per Set */}
+              {segmentVisuals.map((seg) => (
+                <g key={`curves_${seg.gameNumber}`} pointerEvents="none">
+                  {seg.pathB && (
+                    <path
+                      d={seg.pathB}
+                      fill="none"
+                      stroke="#FBBF24"
+                      strokeWidth={2.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {seg.pathA && (
+                    <path
+                      d={seg.pathA}
+                      fill="none"
+                      stroke="#34D399"
+                      strokeWidth={2.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </g>
+              ))}
+
+              {/* Lead-Change Crossover Diamonds */}
+              {segmentVisuals.map((seg) =>
+                seg.gaps.map((poly) =>
+                  poly.crossPoint ? (
+                    <polygon
+                      key={`cross_${poly.key}`}
+                      points={`${poly.crossPoint.x},${poly.crossPoint.y - 5.5} ${poly.crossPoint.x + 5.5},${poly.crossPoint.y} ${poly.crossPoint.x},${poly.crossPoint.y + 5.5} ${poly.crossPoint.x - 5.5},${poly.crossPoint.y}`}
+                      fill="#FFFFFF"
+                      stroke="#061814"
+                      strokeWidth={1.4}
+                      pointerEvents="none"
+                    />
+                  ) : null
+                )
               )}
 
-              {/* Point Markers & Lead-Change Diamonds */}
+              {/* Point Markers on the Winning Side's Curve + Inspected Pair */}
               {analysis.points.map((pt) => {
                 const cx = getXForStep(pt.index + 1);
-                const cy = getYForDiff(pt.diff);
+                const cyA = getYForScore(pt.scoreA);
+                const cyB = getYForScore(pt.scoreB);
                 const isInspected = activeInspectIndex === pt.index;
 
                 return (
                   <g key={`pt_${pt.rally.id}`} pointerEvents="none">
-                    {pt.isLeadChange && (
-                      <polygon
-                        points={`${cx},${ZERO_Y - 5.5} ${cx + 5.5},${ZERO_Y} ${cx},${ZERO_Y + 5.5} ${cx - 5.5},${ZERO_Y}`}
-                        fill="#FBBF24"
-                        stroke="#051A15"
-                        strokeWidth={1.2}
+                    {isInspected ? (
+                      <>
+                        <circle
+                          cx={cx}
+                          cy={cyA}
+                          r={5}
+                          fill="#34D399"
+                          stroke="#FFFFFF"
+                          strokeWidth={2}
+                        />
+                        <circle
+                          cx={cx}
+                          cy={cyB}
+                          r={5}
+                          fill="#FBBF24"
+                          stroke="#FFFFFF"
+                          strokeWidth={2}
+                        />
+                      </>
+                    ) : (
+                      <circle
+                        cx={cx}
+                        cy={pt.wonByA ? cyA : cyB}
+                        r={count > 45 ? 2.1 : 2.8}
+                        fill={pt.wonByA ? '#34D399' : '#FBBF24'}
+                        stroke="#061814"
+                        strokeWidth={1}
                       />
                     )}
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isInspected ? 5.5 : pt.isLeadChange ? 4.2 : 2.8}
-                      fill={
-                        pt.wonByFocus
-                          ? '#34D399'
-                          : '#FB7185'
-                      }
-                      stroke={isInspected ? '#FFFFFF' : '#061814'}
-                      strokeWidth={isInspected ? 2 : 1.2}
-                    />
                   </g>
                 );
               })}
+
+              {/* Final Score Badges at Right End of Curves */}
+              {lastPt && (
+                <g pointerEvents="none">
+                  <text
+                    x={finalX + 6}
+                    y={endLabelYA + 3.5}
+                    textAnchor="start"
+                    fill="#34D399"
+                    fontSize={10.5}
+                    fontWeight={800}
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {lastPt.scoreA}
+                  </text>
+                  <text
+                    x={finalX + 6}
+                    y={endLabelYB + 3.5}
+                    textAnchor="start"
+                    fill="#FBBF24"
+                    fontSize={10.5}
+                    fontWeight={800}
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {lastPt.scoreB}
+                  </text>
+                </g>
+              )}
 
               {/* Heat Strip Title on Left */}
               <text
@@ -689,7 +807,7 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 HEAT
               </text>
 
-              {/* Heat Strip Cells (1 cell per scored rally, aligned with curve steps) */}
+              {/* Heat Strip Cells (Emerald = Side A Surge, Amber = Side B Surge) */}
               {analysis.points.map((pt) => {
                 const colWidth = plotW / count;
                 const cellX = PAD_L + pt.index * colWidth;
@@ -697,6 +815,7 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 const rectW = Math.max(2, colWidth - gap);
                 const isInspected = activeInspectIndex === pt.index;
                 const fill = heatToColor(pt.heat);
+                const tickStep = count > 60 ? 10 : count > 25 ? 5 : 3;
 
                 return (
                   <g key={`heat_${pt.rally.id}`}>
@@ -711,27 +830,24 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                         isInspected
                           ? '#FFFFFF'
                           : pt.isMomentumShift
-                            ? 'rgba(255,255,255,0.45)'
+                            ? 'rgba(255,255,255,0.4)'
                             : 'none'
                       }
                       strokeWidth={isInspected ? 2 : pt.isMomentumShift ? 1 : 0}
                     />
 
-                    {/* Momentum Shift Tick at top edge of heat cell */}
                     {pt.isMomentumShift && (
                       <circle
                         cx={cellX + colWidth / 2}
                         cy={HEAT_Y - 5}
-                        r={2.2}
-                        fill="#FDE68A"
+                        r={count > 55 ? 1.7 : 2.1}
+                        fill="#E2E8F0"
                       />
                     )}
 
-                    {/* X-axis tick numbers every ~5 rallies + first/last */}
                     {(pt.index === 0 ||
                       pt.index === count - 1 ||
-                      (count <= 20 && (pt.index + 1) % 3 === 0) ||
-                      (count > 20 && (pt.index + 1) % 5 === 0)) && (
+                      (pt.index + 1) % tickStep === 0) && (
                       <text
                         x={cellX + colWidth / 2}
                         y={AXIS_Y}
@@ -785,15 +901,15 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 <>
                   <span className="font-medium text-slate-100 tabular-nums">
                     {t('analyseModal.heatGraph.selectedPointSummary', {
+                      game: inspectedPoint.gameNumber,
                       rally: inspectedPoint.rally.rallyNumber,
-                      scoreA: inspectedPoint.rally.scoreAfter.A,
-                      scoreB: inspectedPoint.rally.scoreAfter.B,
-                      winner:
-                        inspectedPoint.rally.winningSide === 'A'
-                          ? sideALabel
-                          : sideBLabel,
+                      scoreA: inspectedPoint.scoreA,
+                      scoreB: inspectedPoint.scoreB,
+                      winner: inspectedPoint.wonByA ? sideALabel : sideBLabel,
                       shot: inspectedPoint.rally.finishingShotType
-                        ? t(`shotTypes.${inspectedPoint.rally.finishingShotType}`)
+                        ? t(
+                            `shotTypes.${inspectedPoint.rally.finishingShotType}`
+                          )
                         : t(
                             `resultModal.outcomes.${inspectedPoint.rally.outcome}.label`
                           ),
@@ -816,24 +932,21 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {inspectedPoint.isLeadChange && (
-                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                      <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-white">
                         {t('analyseModal.heatGraph.legendLeadChange')}
                       </span>
                     )}
                     <span
                       className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                        inspectedPoint.streak > 0
+                        inspectedPoint.streakAOrB > 0
                           ? 'bg-emerald-500/20 text-emerald-200'
-                          : 'bg-rose-500/20 text-rose-200'
+                          : 'bg-amber-400/20 text-amber-200'
                       }`}
                     >
-                      {inspectedPoint.streak > 0
-                        ? t('analyseModal.heatGraph.streakBadge', {
-                            count: inspectedPoint.streak,
-                          })
-                        : t('analyseModal.heatGraph.concededBadge', {
-                            count: Math.abs(inspectedPoint.streak),
-                          })}
+                      {t('analyseModal.heatGraph.streakBadge', {
+                        winner: inspectedPoint.wonByA ? sideALabel : sideBLabel,
+                        count: Math.abs(inspectedPoint.streakAOrB),
+                      })}
                     </span>
                     {onPreviewRally && (
                       <button
@@ -858,22 +971,22 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
           {/* Heat Scale & Marker Legend */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-emerald-100/75">
             <div className="flex items-center gap-2">
-              <span className="text-rose-300 font-medium">
-                {t('analyseModal.heatGraph.legendWeak')}
+              <span className="font-medium text-amber-300 truncate max-w-[110px]">
+                {sideBLabel}
               </span>
-              <div className="h-2.5 w-28 rounded-full bg-gradient-to-r from-rose-500 via-slate-600 to-emerald-400 sm:w-36" />
-              <span className="text-emerald-300 font-medium">
-                {t('analyseModal.heatGraph.legendStrong')}
+              <div className="h-2.5 w-28 rounded-full bg-gradient-to-r from-amber-400 via-slate-600 to-emerald-400 sm:w-36" />
+              <span className="font-medium text-emerald-300 truncate max-w-[110px]">
+                {sideALabel}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-3.5">
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rotate-45 bg-amber-400" />
+                <span className="inline-block h-2.5 w-2.5 rotate-45 bg-white" />
                 {t('analyseModal.heatGraph.legendLeadChange')}
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="inline-block h-2 w-2 rounded-full bg-amber-200" />
+                <span className="inline-block h-2 w-2 rounded-full bg-slate-200" />
                 {t('analyseModal.heatGraph.legendShift')}
               </span>
               <span className="flex items-center gap-1.5">
@@ -881,6 +994,10 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 {t('analyseModal.heatGraph.intervalMarker', {
                   points: analysis.intervalTarget,
                 })}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-3 w-0.5 border-l border-dashed border-sky-400" />
+                {t('analyseModal.heatGraph.legendSetChange')}
               </span>
             </div>
           </div>

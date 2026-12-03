@@ -82,6 +82,7 @@ interface PauseMenuModalProps {
   onDraftChange: (draft: PauseDraftState) => void;
   onClose: () => void;
   onOpenAnalyse: () => void;
+  onOpenRestartSync: () => void;
   onLogPauseEvent: (
     type: PauseEventType,
     detail: string,
@@ -92,6 +93,7 @@ interface PauseMenuModalProps {
       toastTypeLabel?: string;
       incrementShuttle?: boolean;
       closePauseMenu?: boolean;
+      changeOfEnds?: boolean;
       playerId?: string;
       playerName?: string;
       terminateMatch?: {
@@ -113,6 +115,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onDraftChange,
   onClose,
   onOpenAnalyse,
+  onOpenRestartSync,
   onLogPauseEvent,
   onEndMatchToSetup,
 }) => {
@@ -310,7 +313,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       reasons.length > 1 ? 'Combined' : reasons[0];
     const trimmedNote = otherNote.trim();
     const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
-    const detail =
+    const didChangeEnds = selectedInterval && intervalChangeOfEnds;
+    const baseDetail =
       reasons.length === 1 && reasons[0] === 'Interval'
         ? intervalKind === 'between_games'
           ? t('pauseModal.betweenGameIntervalLogDetail', {
@@ -336,6 +340,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   reasons: reasonLabels,
                   seconds: pauseSeconds,
                 });
+    const detail = didChangeEnds
+      ? `${baseDetail} · ${t('analyseModal.rallyList.endsSwitchBadge')}`
+      : baseDetail;
 
     onLogPauseEvent(type, detail, pauseDurationMs, {
       reasons,
@@ -344,6 +351,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
         reasons.length > 1 ? reasonLabels : getLocalizedReasonLabel(reasons[0]),
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
+      changeOfEnds: didChangeEnds,
     });
   };
 
@@ -360,6 +368,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       reasons.length > 1 ? 'Combined' : primaryReason;
     const trimmedNote = otherNote.trim();
     const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
+    const didChangeEnds = selectedInterval && intervalChangeOfEnds;
 
     onLogPauseEvent(type, primaryDetail, pauseDurationMs, {
       reasons,
@@ -370,6 +379,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           : getLocalizedReasonLabel(primaryReason),
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
+      changeOfEnds: didChangeEnds,
       playerId: extra?.player?.id,
       playerName: extra?.player?.name,
       terminateMatch:
@@ -831,6 +841,26 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   <span>{t('pauseModal.videoCall')}</span>
                 </button>
               </div>
+
+              {/* Manual Sync: Score, Forgotten Side Switch, Next Server */}
+              <button
+                type="button"
+                onClick={onOpenRestartSync}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-cyan-500/35 bg-[#061814] px-3.5 py-2 text-left transition-colors hover:border-cyan-400/65"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ArrowLeftRight className="h-4 w-4 text-cyan-300 shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold leading-tight text-white sm:text-sm">
+                      {t('pauseModal.syncStateTitle')}
+                    </span>
+                    <span className="block truncate text-[11px] font-normal text-emerald-100/65">
+                      {t('pauseModal.syncStateSubtitle')}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 text-emerald-300/75 shrink-0" />
+              </button>
 
               {/* Utility Row + Discrete Export JSON */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/70 pt-2">

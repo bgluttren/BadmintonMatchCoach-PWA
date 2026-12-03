@@ -129,7 +129,8 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
-export type ActiveModalType = 'none' | 'result' | 'pause' | 'analyse';
+export type ActiveModalType = 'none' | 'result' | 'pause' | 'analyse' | 'restart';
+export type RestartSource = 'recovery' | 'pause' | 'setup';
 
 export interface ResultDraftState {
   step: 'A' | 'B';
@@ -178,6 +179,7 @@ export interface ActiveSessionState {
   redoStack: ShotRecord[][];
   correctionTiming?: CorrectionTimingState | null;
   activeModal: ActiveModalType;
+  restartSource?: RestartSource | null;
   resultDraft: ResultDraftState | null;
   pauseDraft: PauseDraftState | null;
   updatedAt: number;
@@ -329,6 +331,7 @@ export function loadActiveSession(): ActiveSessionState | null {
             ? (rallyDraft.correctionTiming ?? null)
             : (parsed.correctionTiming ?? null),
           activeModal: parsed.activeModal ?? 'none',
+          restartSource: parsed.restartSource ?? null,
           resultDraft: parsed.resultDraft ?? null,
           pauseDraft: parsed.pauseDraft ?? null,
           updatedAt: useRallyDraft ? rallyDraft.updatedAt : sessionUpdatedAt,
@@ -350,6 +353,7 @@ export function loadActiveSession(): ActiveSessionState | null {
           ? (rallyDraft.correctionTiming ?? null)
           : null,
         activeModal: 'none',
+        restartSource: null,
         resultDraft: null,
         pauseDraft: null,
         updatedAt: useRallyDraft ? rallyDraft.updatedAt : Date.now(),

@@ -96,44 +96,9 @@ export function computeRallyFlightAnalysis(
     return { nodeHeightsCm: [], segments: [] };
   }
 
-  // 1. Determine realistic hit/landing heights at every shot node
-  const nodeHeightsCm: number[] = shots.map((shot, idx) => {
-    const isFirst = idx === 0;
-    const isLast = idx === shots.length - 1;
-
-    if (isLast && shots.length >= 2) {
-      const isNetFault =
-        outcome === 'FAULT' && Math.abs(shot.x - NET_X) <= 130;
-      return isNetFault ? 95 : 0;
-    }
-
-    if (isFirst) {
-      return 105; // BWF 1.15m service height zone
-    }
-
-    const prev = shots[idx - 1];
-    const dtInSec = Math.max(
-      0.2,
-      Math.min(2.8, (shot.timestamp - prev.timestamp) / 1000)
-    );
-
-    const isFinishingStroke = idx === shots.length - 2;
-    if (isFinishingStroke && finishingShotType) {
-      if (finishingShotType === 'Smash') return 250;
-      if (finishingShotType === 'Clear' || finishingShotType === 'Drop') {
-        return 215;
-      }
-      if (finishingShotType === 'Net Stop' || finishingShotType === 'Lift') {
-        return 92;
-      }
-      if (finishingShotType === 'Drive') return 142;
-      if (finishingShotType === 'Block') return 115;
-    }
-
-    if (dtInSec >= 1.2) return 180;
-    if (dtInSec <= 0.6) return 122;
-    return 145;
-  });
+  // 1. Anchor every hit and landing marker directly on the court surface (z = 0)
+  // while keeping 3D shuttle flight arcs above the court and net.
+  const nodeHeightsCm: number[] = shots.map(() => 0);
 
   // 2. Compute each segment's 3D aerodynamic arc
   const segments: ShuttleSegmentFlight[] = [];
