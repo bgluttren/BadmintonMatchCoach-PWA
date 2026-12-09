@@ -129,7 +129,13 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
-export type ActiveModalType = 'none' | 'result' | 'pause' | 'analyse' | 'restart';
+export type ActiveModalType =
+  | 'none'
+  | 'result'
+  | 'pause'
+  | 'analyse'
+  | 'restart'
+  | 'settings';
 export type RestartSource = 'recovery' | 'pause' | 'setup';
 
 export interface ResultDraftState {
@@ -148,7 +154,8 @@ export type PauseSubView =
   | 'umpire'
   | 'cleaning'
   | 'shuttle'
-  | 'video';
+  | 'video'
+  | 'endMatchConfirm';
 
 export interface PauseDraftState {
   subView: PauseSubView;

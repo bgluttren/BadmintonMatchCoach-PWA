@@ -81,7 +81,10 @@ export const InAppBrowserBreakout: React.FC = () => {
     setDismissed(true);
   };
 
-  const appName = info.appName ?? 'In-App Browser';
+  const appName =
+    !info.appName || info.appName === 'In-App Browser'
+      ? t('breakout.inAppBrowser')
+      : info.appName;
   const isWhatsApp = info.appName === 'WhatsApp';
   const isIOS = info.platform === 'ios';
   const isAndroid = info.platform === 'android';
@@ -139,7 +142,7 @@ export const InAppBrowserBreakout: React.FC = () => {
         <div className="mt-4 rounded-2xl border border-emerald-800/70 bg-[#071E18] p-4">
           <div className="text-xs font-bold uppercase tracking-wide text-emerald-300">
             {t('breakout.howToOpen', {
-              browser: isIOS ? 'Safari' : 'Browser',
+              browser: isIOS ? 'Safari' : t('breakout.browser'),
             })}
           </div>
           {isIOS ? (
@@ -258,7 +261,7 @@ export const InAppBrowserBreakout: React.FC = () => {
               <>
                 <Copy className="h-4 w-4" />
                 {t('breakout.copyLink', {
-                  browser: isIOS ? 'Safari' : 'Browser',
+                  browser: isIOS ? 'Safari' : t('breakout.browser'),
                 })}
               </>
             )}

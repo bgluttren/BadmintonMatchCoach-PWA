@@ -10,12 +10,12 @@ import {
   Flag,
   Gavel,
   HeartPulse,
-  Home,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Play,
   RefreshCw,
+  Settings,
   ShieldAlert,
   Sparkles,
   Timer,
@@ -108,6 +108,7 @@ interface PauseMenuModalProps {
     }
   ) => void;
   onIncrementShuttle: () => void;
+  onOpenSettings: () => void;
   onEndMatchToSetup: () => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -122,6 +123,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onOpenAnalyse,
   onOpenRestartSync,
   onLogPauseEvent,
+  onOpenSettings,
   onEndMatchToSetup,
   isFullscreen = false,
   onToggleFullscreen,
@@ -869,14 +871,24 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <ChevronRight className="h-4 w-4 text-emerald-300/75 shrink-0" />
               </button>
 
+              {/* End Match Button */}
+              <button
+                type="button"
+                onClick={() => setSubView('endMatchConfirm')}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-200 hover:bg-rose-500/20 transition-colors"
+              >
+                <AlertTriangle className="h-4 w-4" />
+                {t('pauseModal.endMatch')}
+              </button>
+
               {/* Utility Row + Fullscreen Toggle + Discrete Export JSON */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/70 pt-2">
                 <button
                   type="button"
-                  onClick={onEndMatchToSetup}
+                  onClick={onOpenSettings}
                   className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-800/70 px-3 text-xs font-medium text-emerald-100/80 hover:bg-emerald-950"
                 >
-                  <Home className="h-3.5 w-3.5" />
+                  <Settings className="h-3.5 w-3.5" />
                   {t('pauseModal.setup')}
                 </button>
 
@@ -1169,6 +1181,27 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* End Match Confirmation Subview */}
+          {subView === 'endMatchConfirm' && (
+            <div className="space-y-4 py-3 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-medium text-emerald-100/90 leading-relaxed px-2">
+                {t('pauseModal.endMatchConfirmPrompt')}
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={onEndMatchToSetup}
+                  className="min-h-[44px] w-full rounded-xl bg-rose-600 text-sm font-bold text-white hover:bg-rose-500 shadow-lg"
+                >
+                  {t('pauseModal.endMatch')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Pinned Footer (Always Visible) */}
@@ -1188,7 +1221,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
 
-        {(subView === 'umpire' || subView === 'video') && (
+        {(subView === 'umpire' || subView === 'video' || subView === 'endMatchConfirm') && (
           <div className="shrink-0 border-t border-emerald-900/75 bg-[#091E19] px-4 py-2.5 sm:px-5 sm:py-3">
             <button
               type="button"

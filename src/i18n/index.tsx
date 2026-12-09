@@ -48,11 +48,17 @@ interface I18nContextValue {
   downloadEnglishTemplate: () => void;
 }
 
+function resolveSiteLocaleUrl(url: string): string {
+  return url.startsWith('/locales/')
+    ? `${import.meta.env.BASE_URL}${url.slice(1)}`
+    : url;
+}
+
 const BUILTIN_EN_META: LanguagePackMeta = {
   code: 'en',
   name: 'English',
   nativeName: 'English',
-  url: '/locales/en.json',
+  url: resolveSiteLocaleUrl('/locales/en.json'),
 };
 
 function readActiveLangCode(): string {
@@ -186,7 +192,9 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshManifest = useCallback(async (): Promise<LanguagePackMeta[]> => {
     try {
-      const res = await fetch('/locales/manifest.json', { cache: 'no-store' });
+      const res = await fetch(resolveSiteLocaleUrl('/locales/manifest.json'), {
+        cache: 'no-store',
+      });
       if (!res.ok) return [];
       const json = (await res.json()) as ManifestResponse;
       if (Array.isArray(json.languages)) {
@@ -315,7 +323,9 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
       const meta =
         list.find((l) => l.code.toLowerCase() === initialCode) ??
         existingPack?.meta;
-      const targetUrl = meta?.url ?? `/locales/${initialCode}.json`;
+      const targetUrl = resolveSiteLocaleUrl(
+        meta?.url ?? `/locales/${initialCode}.json`
+      );
       if (!targetUrl.startsWith('http') && !targetUrl.startsWith('/')) return;
 
       void fetch(targetUrl, { cache: 'no-store' })
@@ -349,7 +359,9 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
       const existing = cachedPacks[normalized];
       const meta =
         availableLanguages.find((l) => l.code === normalized) ?? existing?.meta;
-      const targetUrl = meta?.url ?? `/locales/${normalized}.json`;
+      const targetUrl = resolveSiteLocaleUrl(
+        meta?.url ?? `/locales/${normalized}.json`
+      );
 
       if (navigator.onLine && targetUrl) {
         const result = await loadLanguageFromUrl(targetUrl, meta);

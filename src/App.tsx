@@ -655,6 +655,34 @@ export default function App() {
     }));
   }, [commitSession]);
 
+  const handleOpenMatchSettings = useCallback(() => {
+    commitSession((prev) => {
+      if (!prev.matchState) return prev;
+      return { ...prev, activeModal: 'settings' };
+    });
+  }, [commitSession]);
+
+  const handleCancelMatchSettings = useCallback(() => {
+    commitSession((prev) => {
+      if (!prev.matchState) return prev;
+      return { ...prev, activeModal: 'pause' };
+    });
+  }, [commitSession]);
+
+  const handleSaveMatchSettings = useCallback(
+    (config: MatchConfig) => {
+      commitSession((prev) => {
+        if (!prev.matchState) return prev;
+        return {
+          ...prev,
+          activeModal: 'pause',
+          matchState: { ...prev.matchState, config },
+        };
+      });
+    },
+    [commitSession]
+  );
+
   const handleToggleFullscreen = useCallback(() => {
     if (isInFullscreen()) {
       fullscreenOptOutRef.current = true;
@@ -896,6 +924,7 @@ export default function App() {
   const isPauseOpen = activeModal === 'pause';
   const isAnalyseOpen = activeModal === 'analyse';
   const isRestartOpen = activeModal === 'restart';
+  const isMatchSettingsOpen = activeModal === 'settings';
 
   return (
     <>
@@ -929,6 +958,7 @@ export default function App() {
               isPauseOpen ||
               isAnalyseOpen ||
               isRestartOpen ||
+              isMatchSettingsOpen ||
               !!matchState.matchWinner
             }
             onRegisterTap={handleRegisterTap}
@@ -959,6 +989,7 @@ export default function App() {
             onOpenRestartSync={handleOpenRestartFromPause}
             onLogPauseEvent={handleLogPauseEvent}
             onIncrementShuttle={handleIncrementShuttle}
+            onOpenSettings={handleOpenMatchSettings}
             onEndMatchToSetup={handleEndMatchToSetup}
             isFullscreen={isFullscreen}
             onToggleFullscreen={handleToggleFullscreen}
@@ -987,6 +1018,16 @@ export default function App() {
             onUndoLastRally={handleUndoLastRally}
             onStartNewMatch={handleEndMatchToSetup}
           />
+
+          {isMatchSettingsOpen && (
+            <MatchSetup
+              mode="active-match-settings"
+              existingActiveMatch={matchState}
+              archivedMatches={[]}
+              onSaveActiveMatch={handleSaveMatchSettings}
+              onCancelActiveMatch={handleCancelMatchSettings}
+            />
+          )}
         </>
       )}
 

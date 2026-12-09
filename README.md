@@ -32,6 +32,7 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 - **100% Responsive Orientation**: Automatically renders an official **1340 cm × 610 cm** BWF court horizontally in landscape and rotated 90° clockwise in portrait, with aspect-ratio-compensated upright typography and shot markers.
 - **High-Speed Multi-Pointer Tracking**: Built to handle **4+ taps per second** (including overlapping two-thumb taps) using a concurrent pointer `Map` and zero-blocking in-memory shot updates during intense rallies.
 - **Idle Service Box Illumination**: Highlights the active **Server** box (amber with shuttlecock icon) and diagonal **Receiver** box (emerald dashed), dynamically updating by score parity (even = right box, odd = left box).
+- **First-Serve Box Snap**: While waiting for the first serve tap, a tap within **150 cm** of the active Server box snaps to the nearest service-box line, helping recover missed taps when the user is focused on the players.
 - **Gesture-Driven Tracking (Zero UI Clutter During Play)**:
   - **Quick Tap**: Logs shot coordinates sequentially along the rally.
   - **Smart Guardrail**: Automatically mirrors accidental wrong-half taps onto the expected alternating court half (flagged as auto-corrected).

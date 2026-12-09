@@ -44,14 +44,27 @@ import {
   saveSetupDraft,
 } from '../utils/storage';
 
-interface MatchSetupProps {
-  existingActiveMatch: MatchState | null;
+interface MatchSetupCommonProps {
   archivedMatches: MatchState[];
-  onStartMatch: (config: MatchConfig) => void;
-  onResumeMatch: () => void;
-  onOpenRestartSync: () => void;
-  onOpenArchiveAnalyse: (match: MatchState) => void;
 }
+
+type MatchSetupProps = MatchSetupCommonProps &
+  (
+    | {
+        mode?: 'new-match';
+        existingActiveMatch: MatchState | null;
+        onStartMatch: (config: MatchConfig) => void;
+        onResumeMatch: () => void;
+        onOpenRestartSync: () => void;
+        onOpenArchiveAnalyse: (match: MatchState) => void;
+      }
+    | {
+        mode: 'active-match-settings';
+        existingActiveMatch: MatchState;
+        onSaveActiveMatch: (config: MatchConfig) => void;
+        onCancelActiveMatch: () => void;
+      }
+  );
 
 const emptyDraft = (defaultName: string): PlayerDraft => ({
   name: defaultName,
@@ -59,40 +72,61 @@ const emptyDraft = (defaultName: string): PlayerDraft => ({
   nationality: '',
 });
 
-export const MatchSetup: React.FC<MatchSetupProps> = ({
-  existingActiveMatch,
-  archivedMatches,
-  onStartMatch,
-  onResumeMatch,
-  onOpenRestartSync,
-  onOpenArchiveAnalyse,
-}) => {
+const playerDraftFromMatch = (
+  match: MatchState,
+  side: Side,
+  index: number,
+  fallbackName: string
+): PlayerDraft => {
+  const player = match.config.players.filter((p) => p.side === side)[index];
+  return player
+    ? {
+        name: player.name,
+        club: player.club,
+        nationality: player.nationality,
+      }
+    : emptyDraft(fallbackName);
+};
+
+export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
+  const { existingActiveMatch, archivedMatches } = props;
+  const activeMatchForSettings =
+    props.mode === 'active-match-settings' ? props.existingActiveMatch : null;
+  const isEditingActiveMatch = activeMatchForSettings !== null;
+  const activeConfig = activeMatchForSettings?.config ?? null;
   const { lang, t } = useI18n();
   const [isLangOpen, setIsLangOpen] = useState(false);
-  const [initialDraft] = useState(() => loadSetupDraft());
-  const [lastSavedRules] = useState(() => loadLastMatchRules());
-  const [isMoreInfoOpen, setIsMoreInfoOpen] = useState(false);
-  const [isRulesOpen, setIsRulesOpen] = useState(false);
+  const [initialDraft] = useState(() =>
+    isEditingActiveMatch ? null : loadSetupDraft()
+  );
+  const [lastSavedRules] = useState(() =>
+    isEditingActiveMatch ? null : loadLastMatchRules()
+  );
+  const [isMoreInfoOpen, setIsMoreInfoOpen] =
+    useState(isEditingActiveMatch);
+  const [isRulesOpen, setIsRulesOpen] = useState(isEditingActiveMatch);
 
   const [matchName, setMatchName] = useState(
-    () => initialDraft?.matchName ?? ''
+    () => activeConfig?.matchName ?? initialDraft?.matchName ?? ''
   );
   const [tournamentName, setTournamentName] = useState(
-    () => initialDraft?.tournamentName ?? ''
+    () => activeConfig?.tournamentName ?? initialDraft?.tournamentName ?? ''
   );
   const [courtName, setCourtName] = useState(
-    () => initialDraft?.courtName ?? ''
+    () => activeConfig?.courtName ?? initialDraft?.courtName ?? ''
   );
   const [umpireName, setUmpireName] = useState(
-    () => initialDraft?.umpireName ?? ''
+    () => activeConfig?.umpireName ?? initialDraft?.umpireName ?? ''
   );
   const [discipline, setDiscipline] = useState<MatchDiscipline>(
     () =>
+      activeConfig?.discipline ??
+      (activeConfig?.matchClass === 'doubles' ? 'MD' : undefined) ??
       initialDraft?.discipline ??
       (initialDraft?.matchClass === 'doubles' ? 'MD' : 'MS')
   );
   const [ageCategory, setAgeCategory] = useState<AgeCategory>(
-    () => initialDraft?.ageCategory ?? 'Open'
+    () => activeConfig?.ageCategory ?? initialDraft?.ageCategory ?? 'Open'
   );
 
   const matchClass: MatchClass = getMatchClassForDiscipline(discipline);
@@ -101,42 +135,93 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
 
   // Player drafts
   const [pA1, setPA1] = useState<PlayerDraft>(
-    () => initialDraft?.pA1 ?? emptyDraft(t('setup.playerA'))
+    () =>
+      (activeMatchForSettings &&
+        playerDraftFromMatch(
+          activeMatchForSettings,
+          'A',
+          0,
+          t('setup.playerA')
+        )) ||
+      initialDraft?.pA1 ||
+      emptyDraft(t('setup.playerA'))
   );
   const [pA2, setPA2] = useState<PlayerDraft>(
-    () => initialDraft?.pA2 ?? emptyDraft(t('setup.playerA2'))
+    () =>
+      (activeMatchForSettings &&
+        playerDraftFromMatch(
+          activeMatchForSettings,
+          'A',
+          1,
+          t('setup.playerA2')
+        )) ||
+      initialDraft?.pA2 ||
+      emptyDraft(t('setup.playerA2'))
   );
   const [pB1, setPB1] = useState<PlayerDraft>(
-    () => initialDraft?.pB1 ?? emptyDraft(t('setup.playerB'))
+    () =>
+      (activeMatchForSettings &&
+        playerDraftFromMatch(
+          activeMatchForSettings,
+          'B',
+          0,
+          t('setup.playerB')
+        )) ||
+      initialDraft?.pB1 ||
+      emptyDraft(t('setup.playerB'))
   );
   const [pB2, setPB2] = useState<PlayerDraft>(
-    () => initialDraft?.pB2 ?? emptyDraft(t('setup.playerB2'))
+    () =>
+      (activeMatchForSettings &&
+        playerDraftFromMatch(
+          activeMatchForSettings,
+          'B',
+          1,
+          t('setup.playerB2')
+        )) ||
+      initialDraft?.pB2 ||
+      emptyDraft(t('setup.playerB2'))
   );
 
   // Rules (remember last used settings across matches)
   const [gamesToWin, setGamesToWin] = useState<number>(
-    () => initialDraft?.gamesToWin ?? lastSavedRules?.gamesToWin ?? 2
+    () =>
+      activeConfig?.rules.gamesToWin ??
+      initialDraft?.gamesToWin ??
+      lastSavedRules?.gamesToWin ??
+      2
   ); // Best of 3
   const [pointsPerGame, setPointsPerGame] = useState<number>(
-    () => initialDraft?.pointsPerGame ?? lastSavedRules?.pointsPerGame ?? 21
+    () =>
+      activeConfig?.rules.pointsPerGame ??
+      initialDraft?.pointsPerGame ??
+      lastSavedRules?.pointsPerGame ??
+      21
   );
   const [maxPoints, setMaxPoints] = useState<number>(
-    () => initialDraft?.maxPoints ?? lastSavedRules?.maxPoints ?? 30
+    () =>
+      activeConfig?.rules.maxPoints ??
+      initialDraft?.maxPoints ??
+      lastSavedRules?.maxPoints ??
+      30
   );
   const [bwfIntervalsEnabled, setBwfIntervalsEnabled] = useState<boolean>(
     () =>
+      activeConfig?.rules.bwfIntervalsEnabled ??
       initialDraft?.bwfIntervalsEnabled ??
       lastSavedRules?.bwfIntervalsEnabled ??
       true
   );
   const [midGameIntervalSec, setMidGameIntervalSec] = useState<number>(
     () =>
+      activeConfig?.rules.midGameIntervalSec ??
       initialDraft?.midGameIntervalSec ??
       lastSavedRules?.midGameIntervalSec ??
       60
   );
   const [betweenGameIntervalSec, setBetweenGameIntervalSec] = useState<number>(
     () =>
+      activeConfig?.rules.betweenGameIntervalSec ??
       initialDraft?.betweenGameIntervalSec ??
       lastSavedRules?.betweenGameIntervalSec ??
       120
@@ -224,6 +309,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
   }, [t]);
 
   useEffect(() => {
+    if (isEditingActiveMatch) return;
     saveSetupDraft({
       matchName,
       tournamentName,
@@ -269,9 +355,11 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
     sideAHalf,
     teamARightServer,
     teamBRightServer,
+    isEditingActiveMatch,
   ]);
 
   useEffect(() => {
+    if (isEditingActiveMatch) return;
     saveLastMatchRules({
       gamesToWin,
       pointsPerGame,
@@ -287,9 +375,17 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
     bwfIntervalsEnabled,
     midGameIntervalSec,
     betweenGameIntervalSec,
+    isEditingActiveMatch,
   ]);
 
   const handleDisciplineChange = (nextDiscipline: MatchDiscipline) => {
+    if (
+      isEditingActiveMatch &&
+      getMatchClassForDiscipline(nextDiscipline) !== activeConfig?.matchClass
+    ) {
+      return;
+    }
+
     setDiscipline(nextDiscipline);
     const nextClass = getMatchClassForDiscipline(nextDiscipline);
     if (nextClass === 'doubles') {
@@ -360,42 +456,70 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const players: Player[] = [
-      {
-        id: 'A1',
-        name: previewNames.a1,
-        club: pA1.club.trim(),
-        nationality: pA1.nationality.trim().toUpperCase(),
-        side: 'A',
-      },
-    ];
+    let players: Player[];
+    if (props.mode === 'active-match-settings') {
+      const currentPlayers = props.existingActiveMatch.config.players;
+      players = currentPlayers.map((player) => {
+        const sidePlayers = currentPlayers.filter(
+          (candidate) => candidate.side === player.side
+        );
+        const playerIndex = sidePlayers.findIndex(
+          (candidate) => candidate.id === player.id
+        );
+        const draft =
+          player.side === 'A'
+            ? playerIndex === 0
+              ? pA1
+              : pA2
+            : playerIndex === 0
+              ? pB1
+              : pB2;
 
-    if (matchClass === 'doubles') {
-      players.push({
-        id: 'A2',
-        name: previewNames.a2,
-        club: pA2.club.trim(),
-        nationality: pA2.nationality.trim().toUpperCase(),
-        side: 'A',
+        return {
+          ...player,
+          name: draft.name.trim() || player.name,
+          club: draft.club.trim(),
+          nationality: draft.nationality.trim().toUpperCase(),
+        };
       });
-    }
+    } else {
+      players = [
+        {
+          id: 'A1',
+          name: previewNames.a1,
+          club: pA1.club.trim(),
+          nationality: pA1.nationality.trim().toUpperCase(),
+          side: 'A',
+        },
+      ];
 
-    players.push({
-      id: 'B1',
-      name: previewNames.b1,
-      club: pB1.club.trim(),
-      nationality: pB1.nationality.trim().toUpperCase(),
-      side: 'B',
-    });
+      if (matchClass === 'doubles') {
+        players.push({
+          id: 'A2',
+          name: previewNames.a2,
+          club: pA2.club.trim(),
+          nationality: pA2.nationality.trim().toUpperCase(),
+          side: 'A',
+        });
+      }
 
-    if (matchClass === 'doubles') {
       players.push({
-        id: 'B2',
-        name: previewNames.b2,
-        club: pB2.club.trim(),
-        nationality: pB2.nationality.trim().toUpperCase(),
+        id: 'B1',
+        name: previewNames.b1,
+        club: pB1.club.trim(),
+        nationality: pB1.nationality.trim().toUpperCase(),
         side: 'B',
       });
+
+      if (matchClass === 'doubles') {
+        players.push({
+          id: 'B2',
+          name: previewNames.b2,
+          club: pB2.club.trim(),
+          nationality: pB2.nationality.trim().toUpperCase(),
+          side: 'B',
+        });
+      }
     }
 
     const fallbackMatchName =
@@ -413,7 +537,10 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
     };
 
     const config: MatchConfig = {
-      id: `match_${Date.now()}`,
+      id:
+        props.mode === 'active-match-settings'
+          ? props.existingActiveMatch.config.id
+          : `match_${Date.now()}`,
       matchName:
         matchName.trim() || fallbackMatchName || t('setup.defaultMatchName'),
       tournamentName: tournamentName.trim() || undefined,
@@ -423,32 +550,42 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
       discipline,
       ageCategory,
       categoryCode,
-      createdAt: Date.now(),
+      createdAt:
+        props.mode === 'active-match-settings'
+          ? props.existingActiveMatch.config.createdAt
+          : Date.now(),
       players,
       rules: resolvedRules,
-      lineup: {
-        firstServerSide,
-        sideAHalf,
-        teamABoxes:
-          matchClass === 'singles'
-            ? { right: 'A1', left: 'A1' }
-            : {
-                right: teamARightServer === '1' ? 'A1' : 'A2',
-                left: teamARightServer === '1' ? 'A2' : 'A1',
-              },
-        teamBBoxes:
-          matchClass === 'singles'
-            ? { right: 'B1', left: 'B1' }
-            : {
-                right: teamBRightServer === '1' ? 'B1' : 'B2',
-                left: teamBRightServer === '1' ? 'B2' : 'B1',
-              },
-      },
+      lineup:
+        props.mode === 'active-match-settings'
+          ? props.existingActiveMatch.config.lineup
+          : {
+              firstServerSide,
+              sideAHalf,
+              teamABoxes:
+                matchClass === 'singles'
+                  ? { right: 'A1', left: 'A1' }
+                  : {
+                      right: teamARightServer === '1' ? 'A1' : 'A2',
+                      left: teamARightServer === '1' ? 'A2' : 'A1',
+                    },
+              teamBBoxes:
+                matchClass === 'singles'
+                  ? { right: 'B1', left: 'B1' }
+                  : {
+                      right: teamBRightServer === '1' ? 'B1' : 'B2',
+                      left: teamBRightServer === '1' ? 'B2' : 'B1',
+                    },
+            },
     };
 
     saveLastMatchRules(resolvedRules);
-    clearSetupDraft();
-    onStartMatch(config);
+    if (props.mode === 'active-match-settings') {
+      props.onSaveActiveMatch(config);
+    } else {
+      clearSetupDraft();
+      props.onStartMatch(config);
+    }
   };
 
   const renderPlayerFields = (
@@ -509,31 +646,41 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
       : { top: previewNames.bRight, bottom: previewNames.bLeft, single: previewNames.b1 };
 
   return (
-    <div className="setup-scroll-surface min-h-dvh w-full bg-[#051A15] text-slate-50">
+    <div
+      className={`setup-scroll-surface min-h-dvh w-full bg-[#051A15] text-slate-50 ${
+        isEditingActiveMatch
+          ? 'fixed inset-0 z-[60] overflow-y-auto'
+          : ''
+      }`}
+    >
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-emerald-900/70 bg-[#051A15]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <span className="min-w-0 truncate font-display text-xl font-bold tracking-tight text-white sm:text-2xl">
             {t('common.appName')}
           </span>
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsLangOpen(true)}
-              aria-label={t('languageModal.buttonLabel')}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-800/80 bg-[#0B241E] px-2.5 py-1.5 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950"
-            >
-              <Globe className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="font-mono uppercase">{lang}</span>
-            </button>
-            <PWAInstallButton />
-          </div>
+          {!isEditingActiveMatch && (
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsLangOpen(true)}
+                aria-label={t('languageModal.buttonLabel')}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald-800/80 bg-[#0B241E] px-2.5 py-1.5 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950"
+              >
+                <Globe className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-mono uppercase">{lang}</span>
+              </button>
+              <PWAInstallButton />
+            </div>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 pb-28 sm:px-6 sm:py-8">
         {/* Resume Existing Active Match Banner */}
-        {existingActiveMatch && !existingActiveMatch.matchWinner && (
+        {props.mode !== 'active-match-settings' &&
+          existingActiveMatch &&
+          !existingActiveMatch.matchWinner && (
           <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-emerald-500/40 bg-[#0B2921] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div>
               <div className="text-xs font-semibold text-emerald-300">
@@ -582,7 +729,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={onOpenRestartSync}
+                onClick={props.onOpenRestartSync}
                 className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/45 bg-[#061814] px-4 py-2.5 text-sm font-semibold text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white active:scale-[0.98] whitespace-nowrap"
               >
                 <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
@@ -590,7 +737,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onResumeMatch}
+                onClick={props.onResumeMatch}
                 className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400 active:scale-[0.98] whitespace-nowrap"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -604,14 +751,28 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
           {/* Header Intro */}
           <div className="flex flex-col gap-1">
             <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              {t('setup.title')}
+              {isEditingActiveMatch
+                ? t('setup.activeSettingsTitle')
+                : t('setup.title')}
             </h1>
-            <p className="text-sm text-emerald-100/70">{t('setup.subtitle')}</p>
+            <p className="text-sm text-emerald-100/70">
+              {isEditingActiveMatch
+                ? t('setup.activeSettingsSubtitle')
+                : t('setup.subtitle')}
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div
+            className={`grid grid-cols-1 gap-6 ${
+              isEditingActiveMatch ? '' : 'lg:grid-cols-12'
+            }`}
+          >
             {/* Left Column: Match Info, Rules, Players */}
-            <div className="space-y-6 lg:col-span-7">
+            <div
+              className={`space-y-6 ${
+                isEditingActiveMatch ? '' : 'lg:col-span-7'
+              }`}
+            >
               {/* Match Information */}
               <section className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -724,7 +885,11 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-5 gap-1.5 rounded-xl border border-emerald-900/70 bg-[#061814] p-1">
-                    {DISCIPLINES.map((item) => (
+                    {DISCIPLINES.filter(
+                      (item) =>
+                        !isEditingActiveMatch ||
+                        item.matchClass === activeConfig?.matchClass
+                    ).map((item) => (
                       <button
                         key={item.code}
                         type="button"
@@ -752,7 +917,9 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
                     ))}
                   </div>
                   <p className="mt-1.5 text-[11px] text-emerald-100/55">
-                    {t('setup.disciplineNote')}
+                    {isEditingActiveMatch
+                      ? t('setup.activeDisciplineNote')
+                      : t('setup.disciplineNote')}
                   </p>
                 </div>
 
@@ -1008,7 +1175,9 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
                             <Check className="h-3.5 w-3.5 text-emerald-400" />
                           )}
                           <span>
-                            {bwfIntervalsEnabled ? 'BWF ON' : 'OFF'}
+                            {bwfIntervalsEnabled
+                              ? t('setup.bwfSwitchOn')
+                              : t('setup.bwfSwitchOff')}
                           </span>
                         </button>
                       </div>
@@ -1111,7 +1280,10 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
             </div>
 
             {/* Right Column: Coin Toss & Starting Court Lineup */}
-            <div className="space-y-6 lg:col-span-5">
+            <div
+              hidden={isEditingActiveMatch}
+              className="space-y-6 lg:col-span-5"
+            >
               <section className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-5 space-y-5">
                 <h2 className="text-base font-bold text-white">
                   {t('setup.section4Title')}
@@ -1394,10 +1566,31 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
               </section>
             </div>
           </div>
+
+          {props.mode === 'active-match-settings' && (
+            <div className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-emerald-900/70 bg-[#051A15]/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
+              <div className="mx-auto grid max-w-5xl grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={props.onCancelActiveMatch}
+                  className="min-h-[48px] rounded-xl border border-emerald-800/70 text-sm font-semibold text-emerald-100 hover:bg-emerald-950"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[48px] rounded-xl bg-emerald-500 text-sm font-bold text-slate-950 hover:bg-emerald-400"
+                >
+                  {t('setup.saveSettings')}
+                </button>
+              </div>
+            </div>
+          )}
         </form>
 
         {/* Archived Matches Section */}
-        {archivedMatches.length > 0 && (
+        {props.mode !== 'active-match-settings' &&
+          archivedMatches.length > 0 && (
           <section className="mt-10 border-t border-emerald-900/70 pt-8">
             <h2 className="text-base font-bold text-white">
               {t('setup.recentMatchesTitle')}
@@ -1435,7 +1628,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = ({
                   <div className="flex items-center gap-2 pt-2 border-t border-emerald-900/60">
                     <button
                       type="button"
-                      onClick={() => onOpenArchiveAnalyse(m)}
+                      onClick={() => props.onOpenArchiveAnalyse(m)}
                       className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-950 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900"
                     >
                       <BarChart3 className="h-3.5 w-3.5" />

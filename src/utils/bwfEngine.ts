@@ -459,6 +459,28 @@ function guardRailCoordinate(
   return { x, y, wasCorrected };
 }
 
+const SERVICE_BOX_SNAP_DISTANCE = 150;
+
+function snapToServiceBoxIfNear(
+  x: number,
+  y: number,
+  rect: { x: number; y: number; width: number; height: number }
+): { x: number; y: number; wasSnapped: boolean } {
+  const snappedX = Math.max(rect.x, Math.min(rect.x + rect.width, x));
+  const snappedY = Math.max(rect.y, Math.min(rect.y + rect.height, y));
+  const distance = Math.hypot(x - snappedX, y - snappedY);
+
+  if (distance > SERVICE_BOX_SNAP_DISTANCE) {
+    return { x, y, wasSnapped: false };
+  }
+
+  return {
+    x: snappedX,
+    y: snappedY,
+    wasSnapped: distance > 0,
+  };
+}
+
 /**
  * Generates a realistic randomized court coordinate on a given half for ghost shots.
  */
@@ -489,7 +511,7 @@ export interface BuildTapOptions {
 
 /**
  * Core Eyes-Free Shot Registration (Steps 1–4):
- * - Shot #1: Serve on serving half (auto-corrected if tapped on wrong side).
+ * - Shot #1: Serve on serving half; taps near the active service box snap to its nearest line.
  * - Normal cadence (<= 3000ms): Alternates halves, applies Smart Guardrail if tapped on wrong half.
  * - Gap > 3000ms: Fills gap with ghost shots (~1 per 1.2s), adjusting count (+1/-1) so the resumed
  *   manual tap aligns naturally with the alternating half sequence!
@@ -508,9 +530,14 @@ export function buildTapShots(
 
   // Step 1: Serve (first shot)
   if (currentShots.length === 0) {
-    const guarded = guardRailCoordinate(
+    const snapped = snapToServiceBoxIfNear(
       rawX,
       rawY,
+      serviceInfo.serverRect
+    );
+    const guarded = guardRailCoordinate(
+      snapped.x,
+      snapped.y,
       serviceInfo.servingHalf,
       state.config.matchClass
     );
@@ -523,14 +550,14 @@ export function buildTapShots(
       x: Math.round(guarded.x),
       y: Math.round(guarded.y),
       timestamp: now,
-      isAutoCorrected: guarded.wasCorrected,
+      isAutoCorrected: guarded.wasCorrected || snapped.wasSnapped,
       isGhost: false,
       actionGroupId,
     };
     return {
       addedShots: [serveShot],
       ghostCount: 0,
-      autoCorrected: guarded.wasCorrected,
+      autoCorrected: guarded.wasCorrected || snapped.wasSnapped,
     };
   }
 
