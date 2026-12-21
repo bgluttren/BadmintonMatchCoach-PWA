@@ -35,7 +35,7 @@ interface BadmintonCourtProps {
     courtX: number,
     courtY: number,
     now: number
-  ) => { ghostCount: number; autoCorrected: boolean };
+  ) => { ghostCount: number; autoCorrected: boolean; ignored: boolean };
   onUpdateLastShotPosition: (x: number, y: number) => void;
   onUndoShot: () => void;
   onRedoShot: () => void;
@@ -47,6 +47,8 @@ interface ActiveGesture {
   pointerId: number;
   pointerType: string;
   downAt: number;
+  lastActivityAt: number;
+  startedOnLastShot: boolean;
   startClientX: number;
   startClientY: number;
   lastClientX: number;
@@ -77,6 +79,11 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   const gesturesRef = useRef<Map<number, ActiveGesture>>(new Map());
   const shotsCountRef = useRef<number>(currentShots.length);
   shotsCountRef.current = currentShots.length;
+  const currentShotsRef = useRef<ShotRecord[]>(currentShots);
+  currentShotsRef.current = currentShots;
+  const isModalOpenRef = useRef<boolean>(isModalOpen);
+  isModalOpenRef.current = isModalOpen;
+  const suppressContextMenuUntilRef = useRef<number>(0);
 
   const [viewport, setViewport] = useState<{ width: number; height: number }>(
     () => ({
@@ -251,6 +258,62 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     };
   }, [cancelAllGestures]);
 
+  // Block native mobile long-press / image callout menus on the court surface
+  // (and briefly after long-press release when Outcome/Pause modal opens).
+  useEffect(() => {
+    const container = containerRef.current;
+
+    const handleContextMenu = (e: Event) => {
+      const target = e.target as Node | null;
+      const onCourt = Boolean(container && target && container.contains(target));
+      if (
+        onCourt ||
+        gesturesRef.current.size > 0 ||
+        Date.now() < suppressContextMenuUntilRef.current
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const handleCourtTouch = (e: TouchEvent) => {
+      if (!isModalOpenRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handleCourtSelectOrDrag = (e: Event) => {
+      e.preventDefault();
+    };
+
+    window.addEventListener('contextmenu', handleContextMenu, {
+      capture: true,
+      passive: false,
+    });
+    if (container) {
+      container.addEventListener('touchstart', handleCourtTouch, {
+        passive: false,
+      });
+      container.addEventListener('touchmove', handleCourtTouch, {
+        passive: false,
+      });
+      container.addEventListener('selectstart', handleCourtSelectOrDrag);
+      container.addEventListener('dragstart', handleCourtSelectOrDrag);
+    }
+
+    return () => {
+      window.removeEventListener('contextmenu', handleContextMenu, {
+        capture: true,
+      });
+      if (container) {
+        container.removeEventListener('touchstart', handleCourtTouch);
+        container.removeEventListener('touchmove', handleCourtTouch);
+        container.removeEventListener('selectstart', handleCourtSelectOrDrag);
+        container.removeEventListener('dragstart', handleCourtSelectOrDrag);
+      }
+    };
+  }, []);
+
   const clientToCourt = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
       const svg = svgRef.current;
@@ -342,6 +405,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
       }
 
       if (active.mode === 'dragging_end') {
+        suppressContextMenuUntilRef.current = Date.now() + 800;
         lastDragCoordsRef.current = null;
         setIsDraggingEnd(false);
         setDragCoords(null);
@@ -382,6 +446,10 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
       if (dist < 30) {
         const courtPos = clientToCourt(clientX, clientY);
         const result = onRegisterTap(courtPos.x, courtPos.y, Date.now());
+        if (result.ignored) {
+          showFeedback(t('court.duplicateTapIgnored'));
+          return;
+        }
         shotsCountRef.current += 1;
         if (navigator.vibrate) navigator.vibrate(10);
         if (result.ghostCount > 0) {
@@ -409,22 +477,93 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     ]
   );
 
-  // Window fallback listeners while dragging landing position so drag never drops if capture is lost
-  useEffect(() => {
-    if (!isDraggingEnd) return;
+  const isNearLastShotOnScreen = useCallback(
+    (clientX: number, clientY: number): boolean => {
+      const shots = currentShotsRef.current;
+      if (shots.length === 0) return false;
+      const svg = svgRef.current;
+      if (!svg) return false;
+      const last = shots[shots.length - 1];
+      const screenSvg = toScreen(last.x, last.y);
+      try {
+        const ctm = svg.getScreenCTM();
+        if (ctm) {
+          const pt = svg.createSVGPoint();
+          pt.x = screenSvg.x;
+          pt.y = screenSvg.y;
+          const mapped = pt.matrixTransform(ctm);
+          if (Number.isFinite(mapped.x) && Number.isFinite(mapped.y)) {
+            return Math.hypot(clientX - mapped.x, clientY - mapped.y) <= 56;
+          }
+        }
+      } catch {
+        // Fallback to bounding rect calculation below
+      }
+      const rect = svg.getBoundingClientRect();
+      const px =
+        rect.left + ((screenSvg.x - vbX) / Math.max(1, vbW)) * rect.width;
+      const py =
+        rect.top + ((screenSvg.y - vbY) / Math.max(1, vbH)) * rect.height;
+      return Math.hypot(clientX - px, clientY - py) <= 56;
+    },
+    [toScreen, vbX, vbY, vbW, vbH]
+  );
 
+  const processPointerMove = useCallback(
+    (pointerId: number, clientX: number, clientY: number) => {
+      const active = gesturesRef.current.get(pointerId);
+      if (!active) return false;
+
+      active.lastActivityAt = Date.now();
+      active.lastClientX = clientX;
+      active.lastClientY = clientY;
+
+      if (active.mode === 'dragging_end') {
+        applyDragPosition(clientX, clientY);
+        return true;
+      }
+
+      const courtPos = clientToCourt(clientX, clientY);
+      active.lastCourtX = courtPos.x;
+      active.lastCourtY = courtPos.y;
+
+      const dx = clientX - active.startClientX;
+      const dy = clientY - active.startClientY;
+      const elapsed = active.lastActivityAt - active.downAt;
+
+      // Only cancel long-press on a quick, clearly horizontal swipe gesture
+      // (so moving toward a landing position slightly early never breaks drag).
+      if (
+        !active.startedOnLastShot &&
+        elapsed < 260 &&
+        Math.abs(dx) >= 70 &&
+        Math.abs(dx) > Math.abs(dy) * 2 &&
+        active.timerId !== null
+      ) {
+        window.clearTimeout(active.timerId);
+        active.timerId = null;
+      }
+      return false;
+    },
+    [applyDragPosition, clientToCourt]
+  );
+
+  const processPointerMoveRef = useRef(processPointerMove);
+  processPointerMoveRef.current = processPointerMove;
+  const finishGestureRef = useRef(finishGesture);
+  finishGestureRef.current = finishGesture;
+
+  // Keep window fallback listeners active for BOTH pending and dragging_end gestures
+  // so a lost pointer capture never drops a hold or drags off the court.
+  useEffect(() => {
     const onWindowPointerMove = (e: PointerEvent) => {
-      const active = gesturesRef.current.get(e.pointerId);
-      if (!active || active.mode !== 'dragging_end') return;
-      active.lastClientX = e.clientX;
-      active.lastClientY = e.clientY;
-      applyDragPosition(e.clientX, e.clientY);
+      if (!gesturesRef.current.has(e.pointerId)) return;
+      processPointerMoveRef.current(e.pointerId, e.clientX, e.clientY);
     };
 
     const onWindowPointerEnd = (e: PointerEvent) => {
-      const active = gesturesRef.current.get(e.pointerId);
-      if (!active || active.mode !== 'dragging_end') return;
-      finishGesture(e.pointerId, e.type, e.clientX, e.clientY);
+      if (!gesturesRef.current.has(e.pointerId)) return;
+      finishGestureRef.current(e.pointerId, e.type, e.clientX, e.clientY);
     };
 
     window.addEventListener('pointermove', onWindowPointerMove);
@@ -436,7 +575,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
       window.removeEventListener('pointerup', onWindowPointerEnd);
       window.removeEventListener('pointercancel', onWindowPointerEnd);
     };
-  }, [isDraggingEnd, applyDragPosition, finishGesture]);
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isModalOpen) return;
@@ -457,37 +596,51 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore capture errors on synthetic events
+      // Ignore capture errors on synthetic events; window listeners keep tracking
     }
 
     const now = Date.now();
-    // Prune stale zombie pointers (e.g. mouse or missed pointerup) so long-press is never permanently blocked
+    // Prune stale zombie pointers aggressively so a missed pointerup never blocks long-press
+    let prunedDragging = false;
     gesturesRef.current.forEach((g, id) => {
       if (
         (e.pointerType === 'mouse' && g.pointerType === 'mouse') ||
-        (g.mode === 'pending' && now - g.downAt > 10000)
+        (g.mode === 'pending' && now - g.lastActivityAt > 2500) ||
+        (g.mode === 'dragging_end' && now - g.lastActivityAt > 5000)
       ) {
         if (g.timerId !== null) {
           window.clearTimeout(g.timerId);
           g.timerId = null;
         }
+        if (g.mode === 'dragging_end') {
+          prunedDragging = true;
+        }
         gesturesRef.current.delete(id);
       }
     });
+    if (prunedDragging) {
+      lastDragCoordsRef.current = null;
+      setIsDraggingEnd(false);
+      setDragCoords(null);
+    }
 
     const courtPos = clientToCourt(e.clientX, e.clientY);
+    const startedOnLastShot =
+      shotsCountRef.current > 0 && isNearLastShotOnScreen(e.clientX, e.clientY);
 
-    // If a second finger touches down (e.g. rapid two-thumb tapping), cancel long-press timers
+    // If a second finger touches down (e.g. rapid two-thumb tapping), cancel pending long-press timers
+    // without disturbing an already active landing-position drag.
     const isSinglePointer = gesturesRef.current.size === 0;
     if (!isSinglePointer) {
       gesturesRef.current.forEach((g) => {
-        if (g.timerId !== null) {
+        if (g.mode === 'pending' && g.timerId !== null) {
           window.clearTimeout(g.timerId);
           g.timerId = null;
         }
       });
     }
 
+    const holdDelayMs = startedOnLastShot ? 180 : 360;
     const timerId = isSinglePointer
       ? window.setTimeout(() => {
           const active = gesturesRef.current.get(e.pointerId);
@@ -497,6 +650,8 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
             navigator.vibrate(25);
           }
 
+          suppressContextMenuUntilRef.current = Date.now() + 1200;
+
           if (shotsCountRef.current === 0) {
             // Long-press between rallies opens Pause Menu
             active.timerId = null;
@@ -505,6 +660,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
           } else {
             // Long-press during/end of rally enters Free Landing Position Drag
             active.mode = 'dragging_end';
+            active.lastActivityAt = Date.now();
             active.timerId = null;
             const rx = Math.round(active.lastCourtX);
             const ry = Math.round(active.lastCourtY);
@@ -513,13 +669,15 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
             setDragCoords({ x: rx, y: ry });
             onUpdateLastShotPosition(rx, ry);
           }
-        }, 380)
+        }, holdDelayMs)
       : null;
 
     gesturesRef.current.set(e.pointerId, {
       pointerId: e.pointerId,
       pointerType: e.pointerType,
       downAt: now,
+      lastActivityAt: now,
+      startedOnLastShot,
       startClientX: e.clientX,
       startClientY: e.clientY,
       lastClientX: e.clientX,
@@ -534,29 +692,9 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const active = gesturesRef.current.get(e.pointerId);
-    if (!active) return;
-
-    active.lastClientX = e.clientX;
-    active.lastClientY = e.clientY;
-
-    if (active.mode === 'dragging_end') {
+    const isDragging = processPointerMove(e.pointerId, e.clientX, e.clientY);
+    if (isDragging) {
       e.preventDefault();
-      applyDragPosition(e.clientX, e.clientY);
-      return;
-    }
-
-    const courtPos = clientToCourt(e.clientX, e.clientY);
-    active.lastCourtX = courtPos.x;
-    active.lastCourtY = courtPos.y;
-
-    const dist = Math.hypot(
-      e.clientX - active.startClientX,
-      e.clientY - active.startClientY
-    );
-    if (dist > 44 && active.timerId !== null) {
-      window.clearTimeout(active.timerId);
-      active.timerId = null;
     }
   };
 
@@ -564,14 +702,9 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
     finishGesture(e.pointerId, e.type, e.clientX, e.clientY);
   };
 
-  const handleLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
-    const active = gesturesRef.current.get(e.pointerId);
-    if (!active || active.mode !== 'pending') return;
-    if (active.timerId !== null) {
-      window.clearTimeout(active.timerId);
-      active.timerId = null;
-    }
-    gesturesRef.current.delete(e.pointerId);
+  const handleLostPointerCapture = () => {
+    // Do NOT cancel pending or dragging gestures when pointer capture is lost;
+    // window fallback listeners continue tracking move/up/cancel reliably.
   };
 
   const serviceInfo = useMemo(
@@ -640,7 +773,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
         ref={svgRef}
         viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
         preserveAspectRatio="none"
-        className="block h-full w-full select-none"
+        className="pointer-events-none block h-full w-full select-none"
       >
         <defs>
           <radialGradient id="courtVignette" cx="50%" cy="50%" r="70%">

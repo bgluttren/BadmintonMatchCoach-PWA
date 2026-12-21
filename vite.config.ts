@@ -36,7 +36,7 @@ export default defineConfig(({ command, isPreview }) => {
           display_override: ['fullscreen', 'standalone'],
           orientation: 'portrait',
           prefer_related_applications: false,
-          start_url: '/BGL/Badminton/?v=6',
+          start_url: '/BGL/Badminton/?v=7',
           scope: '/BGL/Badminton/',
           icons: [
             {

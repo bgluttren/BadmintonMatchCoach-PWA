@@ -414,10 +414,10 @@ export default function App() {
       courtX: number,
       courtY: number,
       now: number
-    ): { ghostCount: number; autoCorrected: boolean } => {
+    ): { ghostCount: number; autoCorrected: boolean; ignored: boolean } => {
       const cur = sessionRef.current;
       if (!cur.matchState) {
-        return { ghostCount: 0, autoCorrected: false };
+        return { ghostCount: 0, autoCorrected: false, ignored: false };
       }
 
       let tapTimestamp = now;
@@ -477,6 +477,13 @@ export default function App() {
         tapTimestamp,
         { disableGhostFill }
       );
+      if (result.ignored || result.addedShots.length === 0) {
+        return {
+          ghostCount: 0,
+          autoCorrected: false,
+          ignored: true,
+        };
+      }
       commitSession(
         (prev) => ({
           ...prev,
@@ -489,6 +496,7 @@ export default function App() {
       return {
         ghostCount: result.ghostCount,
         autoCorrected: result.autoCorrected,
+        ignored: false,
       };
     },
     [commitSession]
@@ -782,6 +790,7 @@ export default function App() {
         changeOfEnds?: boolean;
         playerId?: string;
         playerName?: string;
+        faultPenalty?: boolean;
         terminateMatch?: {
           reason: MatchTerminationReason;
           playerId: string;
@@ -798,22 +807,91 @@ export default function App() {
         const nextShuttlesUsed = options?.incrementShuttle
           ? prev.matchState.shuttlesUsed + 1
           : prev.matchState.shuttlesUsed;
-        const afterRallyNumber =
-          prev.matchState.rallies[prev.matchState.rallies.length - 1]
-            ?.rallyNumber ?? 0;
         const toastType = options?.toastTypeLabel ?? type;
         const pauseId = `pause_${Date.now()}`;
         const term = options?.terminateMatch;
+
+        // Red Card (Fault Misconduct): +1 point and serve to the opposing side, player continues playing
+        let baseMatch = prev.matchState;
+        let triggeredInterval: MatchState['pendingInterval'] = null;
+        let faultPenaltyApplied = false;
+        let faultEndsSwitched = false;
+        let detailWithPenalty = detail;
+
+        if (!term && options?.faultPenalty && options.playerId) {
+          const faultPlayer = prev.matchState.config.players.find(
+            (p) => p.id === options.playerId
+          );
+          if (faultPlayer) {
+            const penalizedMatch = applyRallyOutcome(
+              prev.matchState,
+              [],
+              'FAULT',
+              null,
+              false,
+              false,
+              oppositeSide(faultPlayer.side),
+              faultPlayer.id
+            );
+            triggeredInterval = !penalizedMatch.matchWinner
+              ? penalizedMatch.pendingInterval
+              : null;
+            faultEndsSwitched =
+              penalizedMatch.sideMapping.left !==
+              prev.matchState.sideMapping.left;
+            baseMatch = penalizedMatch.pendingInterval
+              ? { ...penalizedMatch, pendingInterval: null }
+              : penalizedMatch;
+            faultPenaltyApplied = true;
+            detailWithPenalty = `${detail} (+1 pt)`;
+          }
+        }
+
+        const afterRallyNumber =
+          baseMatch.rallies[baseMatch.rallies.length - 1]?.rallyNumber ?? 0;
         const winningSide = term
           ? oppositeSide(term.offendingSide)
-          : prev.matchState.matchWinner;
+          : baseMatch.matchWinner;
+        const didChangeEnds =
+          Boolean(options?.changeOfEnds) || faultEndsSwitched;
+
+        const nextModal = triggeredInterval
+          ? 'pause'
+          : options?.closePauseMenu
+            ? 'none'
+            : prev.activeModal;
+        const nextPauseDraft: PauseDraftState | null = triggeredInterval
+          ? {
+              subView: 'menu',
+              timerStartedAt: null,
+              openedAt: Date.now(),
+              selectedCleaning: false,
+              selectedShuttleChange: false,
+              selectedOther: false,
+              selectedInterval: true,
+              otherNote: '',
+              countdownDurationSec: triggeredInterval.durationSeconds,
+              intervalKind: triggeredInterval.kind,
+              intervalGameNumber: triggeredInterval.gameNumber,
+              intervalNextGameNumber: triggeredInterval.nextGameNumber,
+              intervalPoints: triggeredInterval.pointsAtInterval,
+              intervalChangeOfEnds: triggeredInterval.changeOfEnds,
+            }
+          : options?.closePauseMenu
+            ? null
+            : prev.pauseDraft;
 
         return {
           ...prev,
-          activeModal: options?.closePauseMenu ? 'none' : prev.activeModal,
-          pauseDraft: options?.closePauseMenu ? null : prev.pauseDraft,
+          activeModal: nextModal,
+          pauseDraft: nextPauseDraft,
+          currentShots: faultPenaltyApplied ? [] : prev.currentShots,
+          redoStack: faultPenaltyApplied ? [] : prev.redoStack,
+          correctionTiming: faultPenaltyApplied
+            ? null
+            : (prev.correctionTiming ?? null),
           matchState: {
-            ...prev.matchState,
+            ...baseMatch,
             shuttlesUsed: nextShuttlesUsed,
             matchWinner: winningSide,
             termination: term
@@ -826,32 +904,32 @@ export default function App() {
                   pauseEventId: pauseId,
                   previousMatchWinner: prev.matchState.matchWinner,
                 }
-              : prev.matchState.termination,
+              : baseMatch.termination,
             pauseEvents: [
-              ...prev.matchState.pauseEvents,
+              ...baseMatch.pauseEvents,
               {
                 id: pauseId,
                 type,
                 reasons: options?.reasons,
-                detail,
+                detail: detailWithPenalty,
                 note: options?.note,
-                changeOfEnds: options?.changeOfEnds || undefined,
+                changeOfEnds: didChangeEnds || undefined,
                 playerId: options?.playerId,
                 playerName: options?.playerName,
-                gameNumber: prev.matchState.currentGame,
+                gameNumber: baseMatch.currentGame,
                 afterRallyNumber,
                 scoreAtEvent: {
-                  A: prev.matchState.scoreA,
-                  B: prev.matchState.scoreB,
+                  A: baseMatch.scoreA,
+                  B: baseMatch.scoreB,
                 },
                 timestamp: Date.now(),
                 durationMs,
               },
             ],
-            lastEndsSwitchMessage: `${toastType}: ${detail}`,
+            lastEndsSwitchMessage: `${toastType}: ${detailWithPenalty}`,
             lastEvent: {
               key: 'engineEvents.pauseEventToast',
-              params: { type: toastType, detail },
+              params: { type: toastType, detail: detailWithPenalty },
             },
           },
         };
@@ -909,6 +987,32 @@ export default function App() {
     });
   }, [commitSession]);
 
+  const handleImportMatchToArchive = useCallback((imported: MatchState) => {
+    archiveMatch(imported);
+    setArchivedMatches(loadArchivedMatches());
+  }, []);
+
+  const handleLoadImportedMatchAsActive = useCallback(
+    (imported: MatchState) => {
+      fullscreenOptOutRef.current = false;
+      void requestImmersiveFullscreen();
+      setRecoveredFromUpdatedAt(Date.now());
+      commitSession(() => ({
+        viewMode: 'court',
+        matchState: imported,
+        currentShots: [],
+        redoStack: [],
+        correctionTiming: null,
+        activeModal: imported.matchWinner ? 'none' : 'restart',
+        restartSource: 'recovery',
+        resultDraft: null,
+        pauseDraft: null,
+        updatedAt: Date.now(),
+      }));
+    },
+    [commitSession]
+  );
+
   const {
     viewMode,
     matchState,
@@ -937,6 +1041,8 @@ export default function App() {
             onResumeMatch={handleResumeMatch}
             onOpenRestartSync={handleOpenRestartFromSetup}
             onOpenArchiveAnalyse={(m) => setArchiveAnalyseTarget(m)}
+            onImportMatchToArchive={handleImportMatchToArchive}
+            onLoadImportedMatchAsActive={handleLoadImportedMatchAsActive}
           />
           {archiveAnalyseTarget && (
             <AnalyseModal

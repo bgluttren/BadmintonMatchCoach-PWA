@@ -11,8 +11,8 @@
     "cancel": "Avbryt",
     "swap": "Byt",
     "analyse": "Analysera",
-    "exportJson": "Exportera JSON",
-    "json": "JSON",
+    "exportJson": "Spara Match",
+    "json": "Spara",
     "singles": "Singel",
     "doubles": "Dubbel",
     "side": "Sida",
@@ -111,7 +111,9 @@
     "server": "Servare",
     "receiver": "Mottagare",
     "startMatchCta": "Starta match på banan",
-    "recentMatchesTitle": "Senaste registrerade matcher"
+    "recentMatchesTitle": "Senaste registrerade matcher",
+    "loadSavedMatchBtn": "Ladda in sparad match",
+    "noArchivedMatchesHint": "Inga lokalt sparade matcher ännu. Du kan ladda in en exporterad matchfil från mobilen."
   },
   "disciplines": {
     "MS": { "name": "Herrsingel" },
@@ -504,5 +506,40 @@
     "logSidesSwapped": "Sidbyte",
     "logReceiversSwapped": "Mottagare bytta",
     "logServerPart": "{player} servar"
+  },
+  "loadMatchModal": {
+    "title": "Ladda in sparad match",
+    "subtitle": "Importera en krypterad och komprimerad fil från Badminton Match Coach.",
+    "currentPathLabel": "Aktiv sökväg / mapp",
+    "pathCustomFallback": "Vald mapp",
+    "folders": {
+      "downloads": "Downloads / Hämtade filer",
+      "documents": "Dokument",
+      "desktop": "Skrivbord"
+    },
+    "changePathBtn": "Byt sökväg",
+    "pickFileCta": "Välj fil från mobilen",
+    "loadingFile": "Dekrypterar & läser in...",
+    "encryptedHint": "Läser krypterade .BMCMatch-filer (samt äldre JSON-exporter).",
+    "changePathTitle": "Byt sökväg / mapp",
+    "resetToDownloads": "Återställ till Downloads",
+    "quickFolderPresets": "Välj startmapp",
+    "pickCustomFolderBtn": "Välj annan mapp på enheten...",
+    "browseAnyFolderMobileBtn": "Bläddra i valfri mapp på mobilen",
+    "filesInFolderTitle": "Filer i \"{folder}\"",
+    "refreshFolder": "Uppdatera",
+    "grantFolderPermission": "Ge läsbehörighet till denna mapp",
+    "noFilesInFolder": "Inga sparade .BMCMatch-, .bmc- eller .json-matchfiler hittades i mappen.",
+    "mobilePathGuide": "Ligger filen inte i Downloads? På iPhone: tryck på \"Bläddra\" uppe till vänster i Filer. På Android: tryck på menyikonen (☰) eller bakåtpilen för att välja t.ex. Dokument, Intern lagring eller Google Drive.",
+    "errors": {
+      "invalid_format": "Okänt filformat. Välj en giltig fil exporterad från Badminton Match Coach.",
+      "decryption_failed": "Kunde inte dekryptera filen. Den kan vara skadad eller inte skapad av appen.",
+      "corrupt_data": "Matchdatan i filen verkar vara skadad eller ofullständig."
+    },
+    "loadedSuccessBadge": "Inläst & sparad i historiken",
+    "replaceActiveWarning": "Du har redan en pågående match. Om du laddar in den här matchen på banan ersätts den pågående matchen.",
+    "confirmReplaceActive": "Ersätt & fortsätt",
+    "analyseLoadedBtn": "Analysera match",
+    "resumeLoadedBtn": "Fortsätt på banan"
   }
 }

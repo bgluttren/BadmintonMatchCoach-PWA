@@ -33,7 +33,10 @@ import {
   Player,
   Side,
 } from '../types/match';
-import { getMatchCategoryDisplay } from '../utils/bwfEngine';
+import {
+  getActiveServiceInfo,
+  getMatchCategoryDisplay,
+} from '../utils/bwfEngine';
 import {
   exportMatchAsJSON,
   PauseDraftState,
@@ -53,6 +56,7 @@ type UmpireRulingId =
 interface UmpireRulingDef {
   id: UmpireRulingId;
   requiresPlayer: boolean;
+  awardsFaultPoint?: boolean;
   endsMatchReason?: MatchTerminationReason;
   tone: 'amber' | 'yellow' | 'red' | 'black' | 'sky' | 'orange';
 }
@@ -61,7 +65,12 @@ const UMPIRE_RULING_DEFS: UmpireRulingDef[] = [
   { id: 'serviceFault', requiresPlayer: false, tone: 'amber' },
   { id: 'lineOverrule', requiresPlayer: false, tone: 'amber' },
   { id: 'yellowCard', requiresPlayer: true, tone: 'yellow' },
-  { id: 'redCard', requiresPlayer: true, tone: 'red' },
+  {
+    id: 'redCard',
+    requiresPlayer: true,
+    awardsFaultPoint: true,
+    tone: 'red',
+  },
   {
     id: 'blackCard',
     requiresPlayer: true,
@@ -99,6 +108,7 @@ interface PauseMenuModalProps {
       changeOfEnds?: boolean;
       playerId?: string;
       playerName?: string;
+      faultPenalty?: boolean;
       terminateMatch?: {
         reason: MatchTerminationReason;
         playerId: string;
@@ -369,6 +379,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     primaryDetail: string,
     extra?: {
       player?: Player;
+      awardsFaultPoint?: boolean;
       endsMatchReason?: MatchTerminationReason;
     }
   ) => {
@@ -391,6 +402,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       changeOfEnds: didChangeEnds,
       playerId: extra?.player?.id,
       playerName: extra?.player?.name,
+      faultPenalty: Boolean(extra?.awardsFaultPoint && extra.player),
       terminateMatch:
         extra?.endsMatchReason && extra.player
           ? {
@@ -950,7 +962,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                       className={`flex min-h-[42px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3.5 py-2 text-left text-xs font-semibold text-white transition-colors sm:text-sm ${
                         ruling.endsMatchReason
                           ? 'border-rose-500/45 hover:border-rose-400'
-                          : 'border-emerald-800/70 hover:border-amber-400/60'
+                          : ruling.awardsFaultPoint
+                            ? 'border-amber-500/45 hover:border-amber-400'
+                            : 'border-emerald-800/70 hover:border-amber-400/60'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -958,6 +972,11 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                         <span>{label}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5">
+                        {ruling.awardsFaultPoint && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                            {t('pauseModal.faultPointTag')}
+                          </span>
+                        )}
                         {ruling.endsMatchReason && (
                           <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
                             {t('pauseModal.endsMatchTag')}
@@ -985,6 +1004,13 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <span>{getRulingLabel(selectedUmpireRuling.id)}</span>
               </div>
 
+              {selectedUmpireRuling.awardsFaultPoint && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-[11px] font-medium text-amber-100">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <span>{t('pauseModal.redCardPenaltyWarning')}</span>
+                </div>
+              )}
+
               {selectedUmpireRuling.endsMatchReason && (
                 <div className="flex items-start gap-2 rounded-xl border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-[11px] font-medium text-rose-100">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
@@ -997,74 +1023,115 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               </p>
 
               <div className="space-y-2">
-                {(['A', 'B'] as Side[]).map((side) => {
-                  const sidePlayers = matchState.config.players.filter(
-                    (p) => p.side === side
-                  );
-                  if (sidePlayers.length === 0) return null;
-                  const sideLabel =
-                    side === 'A' ? t('setup.sideA') : t('setup.sideB');
+                {(() => {
+                  const serviceInfo = getActiveServiceInfo(matchState);
+                  const orderedSides: Side[] = [
+                    matchState.sideMapping.left,
+                    matchState.sideMapping.right,
+                  ];
+                  return orderedSides.map((side, idx) => {
+                    const sidePlayers = matchState.config.players.filter(
+                      (p) => p.side === side
+                    );
+                    if (sidePlayers.length === 0) return null;
+                    const sideLabel =
+                      side === 'A' ? t('setup.sideA') : t('setup.sideB');
+                    const isServingSide = side === serviceInfo.servingSide;
 
-                  return (
-                    <div key={side} className="space-y-1.5">
-                      <div
-                        className={`text-[10px] font-bold uppercase tracking-wider ${
-                          side === 'A' ? 'text-emerald-300' : 'text-amber-300'
-                        }`}
-                      >
-                        {sideLabel}
-                      </div>
-                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                        {sidePlayers.map((player) => (
-                          <button
-                            key={player.id}
-                            type="button"
-                            onClick={() => {
-                              const rulingLabel = getRulingLabel(
-                                selectedUmpireRuling.id
-                              );
-                              handleSpecialSubViewLog(
-                                'Umpire Call',
-                                t('pauseModal.rulingForPlayerDetail', {
-                                  ruling: rulingLabel,
-                                  player: player.name,
-                                }),
-                                {
-                                  player,
-                                  endsMatchReason:
-                                    selectedUmpireRuling.endsMatchReason,
-                                }
-                              );
-                            }}
-                            className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3 py-2 text-left transition-colors ${
-                              side === 'A'
-                                ? 'border-emerald-700/70 hover:border-emerald-400'
-                                : 'border-amber-700/60 hover:border-amber-400'
+                    return (
+                      <div key={side} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div
+                            className={`text-[10px] font-bold uppercase tracking-wider ${
+                              isServingSide
+                                ? 'text-amber-300'
+                                : side === 'A'
+                                  ? 'text-emerald-300'
+                                  : 'text-emerald-100/70'
                             }`}
                           >
-                            <span className="min-w-0">
-                              <span className="block truncate text-xs font-bold text-white sm:text-sm">
-                                {player.name}
-                              </span>
-                              {player.club && (
-                                <span className="block truncate text-[10px] text-emerald-100/60">
-                                  {player.club}
-                                </span>
-                              )}
+                            {sideLabel} ·{' '}
+                            {idx === 0
+                              ? t('resultModal.halfLeft')
+                              : t('resultModal.halfRight')}
+                          </div>
+                          {isServingSide && (
+                            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                              {t('court.servingUpper')}
                             </span>
-                            <UserCheck
-                              className={`h-4 w-4 shrink-0 ${
-                                side === 'A'
-                                  ? 'text-emerald-400'
-                                  : 'text-amber-400'
-                              }`}
-                            />
-                          </button>
-                        ))}
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {sidePlayers.map((player) => {
+                            const isServer = player.id === serviceInfo.serverId;
+                            return (
+                              <button
+                                key={player.id}
+                                type="button"
+                                onClick={() => {
+                                  const rulingLabel = getRulingLabel(
+                                    selectedUmpireRuling.id
+                                  );
+                                  handleSpecialSubViewLog(
+                                    'Umpire Call',
+                                    t('pauseModal.rulingForPlayerDetail', {
+                                      ruling: rulingLabel,
+                                      player: player.name,
+                                    }),
+                                    {
+                                      player,
+                                      awardsFaultPoint:
+                                        selectedUmpireRuling.awardsFaultPoint,
+                                      endsMatchReason:
+                                        selectedUmpireRuling.endsMatchReason,
+                                    }
+                                  );
+                                }}
+                                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3 py-2 text-left transition-colors ${
+                                  isServer
+                                    ? 'border-amber-500/60 hover:border-amber-400'
+                                    : side === 'A'
+                                      ? 'border-emerald-700/70 hover:border-emerald-400'
+                                      : 'border-emerald-800/70 hover:border-amber-400'
+                                }`}
+                              >
+                                <span className="min-w-0">
+                                  <span className="flex items-center gap-1.5 truncate text-xs font-bold text-white sm:text-sm">
+                                    {isServer && (
+                                      <span
+                                        className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold leading-none text-amber-300"
+                                        title={t('court.servingUpper')}
+                                      >
+                                        {t('resultModal.serverTag')}
+                                      </span>
+                                    )}
+                                    <span className="truncate">
+                                      {player.name}
+                                    </span>
+                                  </span>
+                                  {player.club && (
+                                    <span className="block truncate text-[10px] text-emerald-100/60">
+                                      {player.club}
+                                    </span>
+                                  )}
+                                </span>
+                                <UserCheck
+                                  className={`h-4 w-4 shrink-0 ${
+                                    isServer
+                                      ? 'text-amber-400'
+                                      : side === 'A'
+                                        ? 'text-emerald-400'
+                                        : 'text-emerald-200/70'
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}

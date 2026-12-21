@@ -422,6 +422,10 @@ function inferPlayerForShot(
   return { playerId: boxes[box], side };
 }
 
+const NET_GUARD_MARGIN = 28;
+const GHOST_FILL_GAP_MS = 3000;
+const ACCIDENTAL_SAME_SIDE_NET_DISTANCE = SHORT_SERVICE_FROM_NET; // 198cm (behind short service line)
+
 /**
  * Clamps and mirrors an out-of-side tap onto the expected court half with clean court margin.
  */
@@ -431,14 +435,13 @@ function guardRailCoordinate(
   expectedHalf: CourtHalf,
   matchClass: 'singles' | 'doubles'
 ): { x: number; y: number; wasCorrected: boolean } {
-  const netMargin = 28;
   const minY = matchClass === 'singles' ? SINGLES_TOP_Y + 18 : 22;
   const maxY = matchClass === 'singles' ? SINGLES_BOTTOM_Y - 18 : COURT_WIDTH - 22;
 
   const isOnExpectedSide =
     expectedHalf === 'left'
-      ? rawX <= NET_X - netMargin
-      : rawX >= NET_X + netMargin;
+      ? rawX <= NET_X - NET_GUARD_MARGIN
+      : rawX >= NET_X + NET_GUARD_MARGIN;
 
   let x = rawX;
   let y = rawY;
@@ -449,9 +452,9 @@ function guardRailCoordinate(
     // Mirror across the net
     x = COURT_LENGTH - rawX;
     if (expectedHalf === 'left') {
-      x = Math.max(45, Math.min(NET_X - netMargin, x));
+      x = Math.max(45, Math.min(NET_X - NET_GUARD_MARGIN, x));
     } else {
-      x = Math.min(COURT_LENGTH - 45, Math.max(NET_X + netMargin, x));
+      x = Math.min(COURT_LENGTH - 45, Math.max(NET_X + NET_GUARD_MARGIN, x));
     }
     y = Math.max(minY, Math.min(maxY, rawY));
   }
@@ -499,10 +502,31 @@ function randomCourtPosition(
   return { x: Math.round(x), y: Math.round(y) };
 }
 
+function shouldIgnoreAccidentalSameSideTap(
+  prevShot: ShotRecord,
+  rawX: number,
+  expectedHalf: CourtHalf,
+  dt: number
+): boolean {
+  if (dt > GHOST_FILL_GAP_MS) return false;
+  if (prevShot.isGhost) return false;
+
+  const prevIsClearlyOnSide =
+    prevShot.courtHalf === 'left'
+      ? prevShot.x <= NET_X - NET_GUARD_MARGIN
+      : prevShot.x >= NET_X + NET_GUARD_MARGIN;
+  if (!prevIsClearlyOnSide) return false;
+
+  return expectedHalf === 'right'
+    ? rawX < NET_X - ACCIDENTAL_SAME_SIDE_NET_DISTANCE
+    : rawX > NET_X + ACCIDENTAL_SAME_SIDE_NET_DISTANCE;
+}
+
 export interface TapShotResult {
   addedShots: ShotRecord[];
   ghostCount: number;
   autoCorrected: boolean;
+  ignored: boolean;
 }
 
 export interface BuildTapOptions {
@@ -558,6 +582,7 @@ export function buildTapShots(
       addedShots: [serveShot],
       ghostCount: 0,
       autoCorrected: guarded.wasCorrected || snapped.wasSnapped,
+      ignored: false,
     };
   }
 
@@ -565,7 +590,7 @@ export function buildTapShots(
   const dt = now - prevShot.timestamp;
 
   // Step 3: Ghost Shots on interruption (> 3 seconds), skipped during undo position corrections
-  if (!options?.disableGhostFill && dt > 3000) {
+  if (!options?.disableGhostFill && dt > GHOST_FILL_GAP_MS) {
     const resumedHalf: CourtHalf = rawX < NET_X ? 'left' : 'right';
     let ghostCount = Math.max(1, Math.round(dt / 1200) - 1);
 
@@ -646,11 +671,22 @@ export function buildTapShots(
       addedShots,
       ghostCount,
       autoCorrected: false,
+      ignored: false,
     };
   }
 
-  // Step 2 & 4: Normal rhythm (<= 3000ms) with Smart Guardrail
+  // Step 2 & 4: Normal rhythm (<= 3000ms)
   const expectedHalf = oppositeHalf(prevShot.courtHalf);
+
+  // Ignore accidental taps far from the net on the same side as a clear previous shot
+  if (shouldIgnoreAccidentalSameSideTap(prevShot, rawX, expectedHalf, dt)) {
+    return {
+      addedShots: [],
+      ghostCount: 0,
+      autoCorrected: false,
+      ignored: true,
+    };
+  }
   const guarded = guardRailCoordinate(
     rawX,
     rawY,
@@ -684,6 +720,7 @@ export function buildTapShots(
     addedShots: [nextShot],
     ghostCount: 0,
     autoCorrected: guarded.wasCorrected,
+    ignored: false,
   };
 }
 
@@ -761,8 +798,18 @@ export function applyRallyOutcome(
   const lastTime =
     finalizedShots[finalizedShots.length - 1]?.timestamp ?? firstTime;
 
+  let resolvedWinningSide: Side | null = winningSide;
+  if (outcome === 'FAULT' && finishingPlayerId) {
+    const faultPlayer = state.config.players.find(
+      (p) => p.id === finishingPlayerId
+    );
+    if (faultPlayer) {
+      resolvedWinningSide = oppositeSide(faultPlayer.side);
+    }
+  }
+
   // LET: Reset rally without changing score or positions
-  if (outcome === 'LET' || !winningSide) {
+  if (outcome === 'LET' || !resolvedWinningSide) {
     const letRally: RallyRecord = {
       id: `rally_${Date.now()}`,
       rallyNumber: state.rallies.length + 1,
@@ -791,8 +838,8 @@ export function applyRallyOutcome(
   }
 
   const prevSnapshot = takeSnapshot(state);
-  const nextScoreA = state.scoreA + (winningSide === 'A' ? 1 : 0);
-  const nextScoreB = state.scoreB + (winningSide === 'B' ? 1 : 0);
+  const nextScoreA = state.scoreA + (resolvedWinningSide === 'A' ? 1 : 0);
+  const nextScoreB = state.scoreB + (resolvedWinningSide === 'B' ? 1 : 0);
 
   const rallyRecord: RallyRecord = {
     id: `rally_${Date.now()}`,
@@ -809,7 +856,7 @@ export function applyRallyOutcome(
     isBackhand,
     isDeception,
     finishingPlayerId,
-    winningSide,
+    winningSide: resolvedWinningSide,
     durationMs: Math.max(0, lastTime - firstTime),
     timestamp: Date.now(),
   };
@@ -821,13 +868,13 @@ export function applyRallyOutcome(
   let nextServerId = state.currentServerId;
 
   if (state.config.matchClass === 'singles') {
-    nextServingSide = winningSide;
+    nextServingSide = resolvedWinningSide;
     const serverPlayer = state.config.players.find(
       (p) => p.side === nextServingSide
     );
     nextServerId = serverPlayer?.id ?? '';
   } else {
-    if (winningSide === state.servingSide) {
+    if (resolvedWinningSide === state.servingSide) {
       // Serving side won: ONLY serving team swaps right/left boxes, same player keeps serving
       if (state.servingSide === 'A') {
         nextTeamABoxes = {
@@ -845,7 +892,7 @@ export function applyRallyOutcome(
     } else {
       // Receiving side won (Service Over): NO ONE swaps boxes!
       // Player standing in parity box of new serving side's new score becomes server
-      nextServingSide = winningSide;
+      nextServingSide = resolvedWinningSide;
       const newServingScore = nextServingSide === 'A' ? nextScoreA : nextScoreB;
       const boxNeeded: ServiceBox =
         newServingScore % 2 === 0 ? 'right' : 'left';

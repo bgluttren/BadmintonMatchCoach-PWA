@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  FolderOpen,
   Globe,
   Play,
   RotateCcw,
@@ -33,6 +34,7 @@ import {
   VETERAN_AGE_CATEGORIES,
 } from '../utils/bwfEngine';
 import { LanguageModal } from './LanguageModal';
+import { LoadSavedMatchModal } from './LoadSavedMatchModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   clearSetupDraft,
@@ -57,6 +59,8 @@ type MatchSetupProps = MatchSetupCommonProps &
         onResumeMatch: () => void;
         onOpenRestartSync: () => void;
         onOpenArchiveAnalyse: (match: MatchState) => void;
+        onImportMatchToArchive: (match: MatchState) => void;
+        onLoadImportedMatchAsActive: (match: MatchState) => void;
       }
     | {
         mode: 'active-match-settings';
@@ -96,6 +100,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
   const activeConfig = activeMatchForSettings?.config ?? null;
   const { lang, t } = useI18n();
   const [isLangOpen, setIsLangOpen] = useState(false);
+  const [isLoadMatchOpen, setIsLoadMatchOpen] = useState(false);
   const [initialDraft] = useState(() =>
     isEditingActiveMatch ? null : loadSetupDraft()
   );
@@ -748,18 +753,30 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Header Intro */}
-          <div className="flex flex-col gap-1">
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              {isEditingActiveMatch
-                ? t('setup.activeSettingsTitle')
-                : t('setup.title')}
-            </h1>
-            <p className="text-sm text-emerald-100/70">
-              {isEditingActiveMatch
-                ? t('setup.activeSettingsSubtitle')
-                : t('setup.subtitle')}
-            </p>
+          {/* Header Intro + Load Saved Match Trigger */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex flex-col gap-1">
+              <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                {isEditingActiveMatch
+                  ? t('setup.activeSettingsTitle')
+                  : t('setup.title')}
+              </h1>
+              <p className="text-sm text-emerald-100/70">
+                {isEditingActiveMatch
+                  ? t('setup.activeSettingsSubtitle')
+                  : t('setup.subtitle')}
+              </p>
+            </div>
+            {props.mode !== 'active-match-settings' && (
+              <button
+                type="button"
+                onClick={() => setIsLoadMatchOpen(true)}
+                className="flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/45 bg-[#0B2921] px-4 py-2 text-xs font-bold text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-950 hover:text-white active:scale-[0.98]"
+              >
+                <FolderOpen className="h-4 w-4 text-emerald-400" />
+                <span>{t('setup.loadSavedMatchBtn')}</span>
+              </button>
+            )}
           </div>
 
           <div
@@ -1588,70 +1605,96 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
           )}
         </form>
 
-        {/* Archived Matches Section */}
-        {props.mode !== 'active-match-settings' &&
-          archivedMatches.length > 0 && (
+        {/* Archived Matches & Load Saved Match Section */}
+        {props.mode !== 'active-match-settings' && (
           <section className="mt-10 border-t border-emerald-900/70 pt-8">
-            <h2 className="text-base font-bold text-white">
-              {t('setup.recentMatchesTitle')}
-            </h2>
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {archivedMatches.map((m) => (
-                <div
-                  key={m.config.id}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-4"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-white truncate">
-                        {m.config.matchName}
-                      </span>
-                      {m.matchWinner && (
-                        <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
-                      )}
-                    </div>
-                    {(m.config.tournamentName || m.config.courtName) && (
-                      <div className="mt-0.5 truncate text-[11px] text-emerald-200/75">
-                        {[m.config.tournamentName, m.config.courtName]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </div>
-                    )}
-                    <div className="mt-1 text-xs text-emerald-100/70 tabular-nums">
-                      <span className="font-mono font-semibold text-emerald-300">
-                        {getMatchCategoryDisplay(m.config)}
-                      </span>{' '}
-                      · {m.gamesWonA}–{m.gamesWonB} {t('common.sets')} ·{' '}
-                      {m.rallies.length} {t('common.rallies')}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 pt-2 border-t border-emerald-900/60">
-                    <button
-                      type="button"
-                      onClick={() => props.onOpenArchiveAnalyse(m)}
-                      className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-950 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900"
-                    >
-                      <BarChart3 className="h-3.5 w-3.5" />
-                      {t('common.analyse')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => exportMatchAsJSON(m)}
-                      className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/70 px-3 text-xs font-semibold text-emerald-100/80 hover:bg-emerald-950"
-                      title={t('common.exportJson')}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {t('common.json')}
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-white">
+                {t('setup.recentMatchesTitle')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsLoadMatchOpen(true)}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-700/70 bg-[#0B241E] px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:border-emerald-500/70 hover:text-white"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+                {t('setup.loadSavedMatchBtn')}
+              </button>
             </div>
+            {archivedMatches.length === 0 ? (
+              <p className="mt-3 text-xs text-emerald-100/60">
+                {t('setup.noArchivedMatchesHint')}
+              </p>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {archivedMatches.map((m) => (
+                  <div
+                    key={m.config.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-4"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white truncate">
+                          {m.config.matchName}
+                        </span>
+                        {m.matchWinner && (
+                          <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
+                        )}
+                      </div>
+                      {(m.config.tournamentName || m.config.courtName) && (
+                        <div className="mt-0.5 truncate text-[11px] text-emerald-200/75">
+                          {[m.config.tournamentName, m.config.courtName]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                      <div className="mt-1 text-xs text-emerald-100/70 tabular-nums">
+                        <span className="font-mono font-semibold text-emerald-300">
+                          {getMatchCategoryDisplay(m.config)}
+                        </span>{' '}
+                        · {m.gamesWonA}–{m.gamesWonB} {t('common.sets')} ·{' '}
+                        {m.rallies.length} {t('common.rallies')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-2 border-t border-emerald-900/60">
+                      <button
+                        type="button"
+                        onClick={() => props.onOpenArchiveAnalyse(m)}
+                        className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-950 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900"
+                      >
+                        <BarChart3 className="h-3.5 w-3.5" />
+                        {t('common.analyse')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportMatchAsJSON(m)}
+                        className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/70 px-3 text-xs font-semibold text-emerald-100/80 hover:bg-emerald-950"
+                        title={t('common.exportJson')}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {t('common.json')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </main>
 
       <LanguageModal isOpen={isLangOpen} onClose={() => setIsLangOpen(false)} />
+
+      {props.mode !== 'active-match-settings' && (
+        <LoadSavedMatchModal
+          isOpen={isLoadMatchOpen}
+          existingActiveMatch={existingActiveMatch}
+          onClose={() => setIsLoadMatchOpen(false)}
+          onImportMatchToArchive={props.onImportMatchToArchive}
+          onAnalyseMatch={props.onOpenArchiveAnalyse}
+          onLoadAsActiveMatch={props.onLoadImportedMatchAsActive}
+        />
+      )}
     </div>
   );
 };

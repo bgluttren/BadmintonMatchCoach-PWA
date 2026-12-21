@@ -1,4 +1,8 @@
 import {
+  decodeImportedMatchFile,
+  encodeEncryptedMatchFile,
+} from './matchCrypto';
+import {
   AgeCategory,
   CourtHalf,
   IntervalKind,
@@ -536,27 +540,28 @@ export async function hydrateFromIndexedDB(): Promise<{
   };
 }
 
-export function exportMatchAsJSON(state: MatchState): void {
-  const payload = {
-    exportedAt: new Date().toISOString(),
-    app: 'BadmintonMatchCoach',
-    matchConfig: state.config,
-    scoreSummary: {
-      currentGame: state.currentGame,
-      scoreA: state.scoreA,
-      scoreB: state.scoreB,
-      gamesWonA: state.gamesWonA,
-      gamesWonB: state.gamesWonB,
-      completedGames: state.completedGames,
-      matchWinner: state.matchWinner,
-      shuttlesUsed: state.shuttlesUsed,
-    },
-    rallies: state.rallies,
-    pauseEvents: state.pauseEvents,
-  };
+export async function saveCustomDirectoryHandle(
+  handle: FileSystemDirectoryHandle
+): Promise<void> {
+  await idbPut(IDB_STORE_KV, 'custom_match_dir_handle', handle);
+}
 
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: 'application/json',
+export async function loadCustomDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
+  return idbGet<FileSystemDirectoryHandle>(
+    IDB_STORE_KV,
+    'custom_match_dir_handle'
+  );
+}
+
+export async function clearCustomDirectoryHandle(): Promise<void> {
+  await idbDelete(IDB_STORE_KV, 'custom_match_dir_handle');
+}
+
+export function exportMatchAsJSON(state: MatchState): void {
+  const encryptedBytes = encodeEncryptedMatchFile(state);
+  const safeBuffer = new Uint8Array(encryptedBytes);
+  const blob = new Blob([safeBuffer], {
+    type: 'application/octet-stream',
   });
   const url = URL.createObjectURL(blob);
   const safeName = (state.config.matchName || 'match')
@@ -566,9 +571,14 @@ export function exportMatchAsJSON(state: MatchState): void {
   const dateStr = new Date().toISOString().slice(0, 10);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `badmintonmatchcoach_${safeName}_${dateStr}.json`;
+  a.download = `badmintonmatchcoach_${safeName}_${dateStr}.BMCMatch`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function importMatchFromFile(file: File): Promise<MatchState> {
+  const buffer = await file.arrayBuffer();
+  return decodeImportedMatchFile(new Uint8Array(buffer));
 }

@@ -11,8 +11,8 @@
     "cancel": "Cancel",
     "swap": "Swap",
     "analyse": "Analyse",
-    "exportJson": "Export JSON",
-    "json": "JSON",
+    "exportJson": "Save Match",
+    "json": "Save",
     "singles": "Singles",
     "doubles": "Doubles",
     "side": "Side",
@@ -111,7 +111,9 @@
     "server": "Server",
     "receiver": "Receiver",
     "startMatchCta": "Start Match on Court",
-    "recentMatchesTitle": "Recent Logged Matches"
+    "recentMatchesTitle": "Recent Logged Matches",
+    "loadSavedMatchBtn": "Load Saved Match",
+    "noArchivedMatchesHint": "No locally logged matches yet. Load an exported match file from your device."
   },
   "disciplines": {
     "MS": { "name": "Men's Singles" },
@@ -504,5 +506,40 @@
     "logSidesSwapped": "Sides swapped",
     "logReceiversSwapped": "Receivers swapped",
     "logServerPart": "{player} serving"
+  },
+  "loadMatchModal": {
+    "title": "Load Saved Match",
+    "subtitle": "Import an encrypted & compressed Badminton Match Coach file.",
+    "currentPathLabel": "Current path / folder",
+    "pathCustomFallback": "Custom folder",
+    "folders": {
+      "downloads": "Downloads",
+      "documents": "Documents",
+      "desktop": "Desktop"
+    },
+    "changePathBtn": "Change path",
+    "pickFileCta": "Choose File from Device",
+    "loadingFile": "Decrypting & loading...",
+    "encryptedHint": "Supports encrypted .BMCMatch exports and legacy JSON files.",
+    "changePathTitle": "Change Folder / File Path",
+    "resetToDownloads": "Reset to Downloads",
+    "quickFolderPresets": "Quick folder start location",
+    "pickCustomFolderBtn": "Select Folder on Device...",
+    "browseAnyFolderMobileBtn": "Browse Any Folder on Mobile",
+    "filesInFolderTitle": "Files in \"{folder}\"",
+    "refreshFolder": "Refresh",
+    "grantFolderPermission": "Grant read access to this folder",
+    "noFilesInFolder": "No .BMCMatch, .bmc, or .json match files found in this folder.",
+    "mobilePathGuide": "If your file is not in Downloads: on iPhone tap \"Browse\" in the Files picker; on Android tap the menu icon (☰) or Back to choose Documents, Internal Storage, or Cloud Drive.",
+    "errors": {
+      "invalid_format": "Unrecognized file format. Choose a valid Badminton Match Coach export.",
+      "decryption_failed": "Could not decrypt this file. It may be corrupted or not exported by this app.",
+      "corrupt_data": "The match data inside this file appears incomplete or damaged."
+    },
+    "loadedSuccessBadge": "Loaded & saved to archive",
+    "replaceActiveWarning": "You currently have an unfinished match in progress. Loading this match onto the court will replace it.",
+    "confirmReplaceActive": "Replace & Continue",
+    "analyseLoadedBtn": "Analyse Match",
+    "resumeLoadedBtn": "Resume on Court"
   }
 }

@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   PauseCircle,
+  Trophy,
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -571,6 +572,198 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="setup-scroll-surface flex-1 overflow-y-auto p-5 space-y-6">
+          {/* Set Progression & Players Scoreboard (Top) */}
+          {(() => {
+            const sideAPlayers = matchState.config.players.filter(
+              (p) => p.side === 'A'
+            );
+            const sideBPlayers = matchState.config.players.filter(
+              (p) => p.side === 'B'
+            );
+            const showCurrentGame =
+              !matchState.matchWinner || Boolean(matchState.termination);
+            const setColumns: Array<{
+              key: string;
+              label: string;
+              scoreA: number;
+              scoreB: number;
+              winner: Side | null;
+              isCurrent: boolean;
+            }> = [
+              ...matchState.completedGames.map((g) => ({
+                key: `g_${g.gameNumber}`,
+                label: `G${g.gameNumber}`,
+                scoreA: g.scoreA,
+                scoreB: g.scoreB,
+                winner: g.winner,
+                isCurrent: false,
+              })),
+              ...(showCurrentGame
+                ? [
+                    {
+                      key: `g_curr_${matchState.currentGame}`,
+                      label: `G${matchState.currentGame}`,
+                      scoreA: matchState.scoreA,
+                      scoreB: matchState.scoreB,
+                      winner: null,
+                      isCurrent: true,
+                    },
+                  ]
+                : []),
+            ];
+
+            return (
+              <div className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-white">
+                      {t('analyseModal.setProgressionTitle')}
+                    </h3>
+                    {!matchState.matchWinner && (
+                      <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        {t('common.live')}
+                      </span>
+                    )}
+                  </div>
+                  {matchState.termination && (
+                    <span className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-200">
+                      {t(
+                        `completeModal.terminationReasons.${matchState.termination.reason}`,
+                        { player: matchState.termination.playerName }
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <div className="min-w-full space-y-1.5">
+                    {/* Column Headers */}
+                    <div className="flex items-center gap-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-emerald-100/55">
+                      <span className="min-w-0 flex-1">
+                        {t('setup.section3Title').replace(/^\d+\.\s*/, '')}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {setColumns.map((col) => (
+                          <span
+                            key={col.key}
+                            className={`w-9 text-center font-mono ${
+                              col.isCurrent && !matchState.matchWinner
+                                ? 'text-emerald-300'
+                                : ''
+                            }`}
+                          >
+                            {col.label}
+                          </span>
+                        ))}
+                        <span className="ml-1 w-9 border-l border-emerald-900/70 pl-2 text-center">
+                          {t('common.games')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Side A Row */}
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                        matchState.matchWinner === 'A'
+                          ? 'border-emerald-500/50 bg-[#061814]'
+                          : 'border-emerald-900/60 bg-[#061814]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" />
+                        <span className="min-w-0 text-xs font-bold leading-snug text-emerald-200 sm:text-sm">
+                          {sideAPlayers.map((p) => p.name).join(' / ') || sideALabel}
+                        </span>
+                        {matchState.matchWinner === 'A' && (
+                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-sm tabular-nums">
+                        {setColumns.map((col) => {
+                          const wonSet =
+                            col.winner === 'A' ||
+                            (!col.isCurrent && col.scoreA > col.scoreB);
+                          return (
+                            <span
+                              key={col.key}
+                              className={`flex h-8 w-9 items-center justify-center rounded-lg border text-center ${
+                                col.isCurrent && !matchState.matchWinner
+                                  ? 'border-emerald-500/45 bg-emerald-500/10 font-bold text-emerald-200'
+                                  : wonSet
+                                    ? 'border-emerald-700/60 bg-emerald-500/15 font-extrabold text-emerald-300'
+                                    : 'border-emerald-950 bg-[#071D18] font-medium text-emerald-100/55'
+                              }`}
+                            >
+                              {col.scoreA}
+                            </span>
+                          );
+                        })}
+                        <span
+                          className={`ml-1 flex h-8 w-9 items-center justify-center border-l border-emerald-900/70 pl-2 font-extrabold ${
+                            matchState.matchWinner === 'A'
+                              ? 'text-emerald-300'
+                              : 'text-white'
+                          }`}
+                        >
+                          {matchState.gamesWonA}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Side B Row */}
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                        matchState.matchWinner === 'B'
+                          ? 'border-amber-400/50 bg-[#061814]'
+                          : 'border-emerald-900/60 bg-[#061814]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400" />
+                        <span className="min-w-0 text-xs font-bold leading-snug text-amber-200 sm:text-sm">
+                          {sideBPlayers.map((p) => p.name).join(' / ') || sideBLabel}
+                        </span>
+                        {matchState.matchWinner === 'B' && (
+                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-sm tabular-nums">
+                        {setColumns.map((col) => {
+                          const wonSet =
+                            col.winner === 'B' ||
+                            (!col.isCurrent && col.scoreB > col.scoreA);
+                          return (
+                            <span
+                              key={col.key}
+                              className={`flex h-8 w-9 items-center justify-center rounded-lg border text-center ${
+                                col.isCurrent && !matchState.matchWinner
+                                  ? 'border-amber-400/45 bg-amber-400/10 font-bold text-amber-200'
+                                  : wonSet
+                                    ? 'border-amber-500/50 bg-amber-400/15 font-extrabold text-amber-300'
+                                    : 'border-emerald-950 bg-[#071D18] font-medium text-emerald-100/55'
+                              }`}
+                            >
+                              {col.scoreB}
+                            </span>
+                          );
+                        })}
+                        <span
+                          className={`ml-1 flex h-8 w-9 items-center justify-center border-l border-emerald-900/70 pl-2 font-extrabold ${
+                            matchState.matchWinner === 'B'
+                              ? 'text-amber-300'
+                              : 'text-white'
+                          }`}
+                        >
+                          {matchState.gamesWonB}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Top KPI Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-3.5">
@@ -1393,57 +1586,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     </div>
                   );
                 })}
-              </div>
-
-              {/* Game-by-Game Scoreboard */}
-              <div className="border-t border-emerald-900/70 pt-4">
-                <h4 className="text-xs font-bold text-emerald-200">
-                  {t('analyseModal.setProgressionTitle')}
-                </h4>
-                <div className="mt-2 space-y-1.5 text-xs tabular-nums">
-                  {matchState.completedGames.map((g) => (
-                    <div
-                      key={g.gameNumber}
-                      className="flex items-center justify-between rounded-lg bg-[#061814] px-3 py-2"
-                    >
-                      <span className="text-emerald-100/75">
-                        {t('analyseModal.gameLabel', { game: g.gameNumber })}
-                      </span>
-                      <span className="font-mono font-bold">
-                        <span className="text-emerald-300">{g.scoreA}</span>{' '}
-                        <span className="text-emerald-100/45">–</span>{' '}
-                        <span className="text-amber-300">{g.scoreB}</span>
-                      </span>
-                    </div>
-                  ))}
-                  {(!matchState.matchWinner || matchState.termination) && (
-                    <div className="flex items-center justify-between rounded-lg border border-emerald-700/60 bg-[#061814] px-3 py-2">
-                      <span className="text-emerald-300 font-semibold">
-                        {t('analyseModal.gameLabel', {
-                          game: matchState.currentGame,
-                        })}{' '}
-                        {!matchState.matchWinner && t('analyseModal.liveSuffix')}
-                      </span>
-                      <span className="font-mono font-bold">
-                        <span className="text-emerald-300">
-                          {matchState.scoreA}
-                        </span>{' '}
-                        <span className="text-emerald-100/45">–</span>{' '}
-                        <span className="text-amber-300">
-                          {matchState.scoreB}
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  {matchState.termination && (
-                    <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200">
-                      {t(
-                        `completeModal.terminationReasons.${matchState.termination.reason}`,
-                        { player: matchState.termination.playerName }
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
           </div>

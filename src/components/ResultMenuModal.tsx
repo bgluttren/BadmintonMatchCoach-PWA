@@ -8,7 +8,12 @@ import {
   ShotType,
   Side,
 } from '../types/match';
-import { inferRallyResultDefaults, oppositeSide } from '../utils/bwfEngine';
+import {
+  applyRallyOutcome,
+  getActiveServiceInfo,
+  inferRallyResultDefaults,
+  oppositeSide,
+} from '../utils/bwfEngine';
 import { ResultDraftState } from '../utils/storage';
 
 interface ResultMenuModalProps {
@@ -115,31 +120,85 @@ export const ResultMenuModal: React.FC<ResultMenuModalProps> = ({
     });
   };
 
+  const serviceInfo = getActiveServiceInfo(matchState);
+  const isFault = outcome === 'FAULT';
+  const faultPlayer = isFault
+    ? matchState.config.players.find((p) => p.id === finishingPlayerId) ?? null
+    : null;
+  const effectiveWinningSide: Side | null =
+    isFault && faultPlayer ? oppositeSide(faultPlayer.side) : winningSide;
+
+  const nextServePreview = (() => {
+    if (!effectiveWinningSide || outcome === 'LET') return null;
+    const previewState = applyRallyOutcome(
+      matchState,
+      shots,
+      outcome,
+      selectedShotType,
+      isBackhand,
+      isDeception,
+      effectiveWinningSide,
+      finishingPlayerId
+    );
+    if (previewState.matchWinner) {
+      return { isMatchWon: true as const, winner: previewState.matchWinner };
+    }
+    const nextService = getActiveServiceInfo(previewState);
+    const nextServer = matchState.config.players.find(
+      (p) => p.id === nextService.serverId
+    );
+    const changedEnds =
+      previewState.sideMapping.left !== matchState.sideMapping.left;
+    return {
+      isMatchWon: false as const,
+      servingSide: nextService.servingSide,
+      serverName: nextServer?.name ?? '',
+      activeBox: nextService.activeBox,
+      changedEnds,
+    };
+  })();
+
   const handleSwapWinner = () => {
-    if (!winningSide) return;
-    const nextWinner = oppositeSide(winningSide);
+    if (!effectiveWinningSide) return;
+    const nextWinner = oppositeSide(effectiveWinningSide);
     const nextFinisherSide =
       outcome === 'IN' ? nextWinner : oppositeSide(nextWinner);
     const sidePlayers = matchState.config.players.filter(
       (p) => p.side === nextFinisherSide
     );
+    const preferredPlayer =
+      sidePlayers.find(
+        (p) => p.id === serviceInfo.serverId || p.id === serviceInfo.receiverId
+      ) ?? sidePlayers[0];
     updateDraft({
       winningSide: nextWinner,
       finishingSide: nextFinisherSide,
-      finishingPlayerId: sidePlayers[0]?.id ?? null,
+      finishingPlayerId: preferredPlayer?.id ?? null,
+    });
+  };
+
+  const handleSelectFaultPlayer = (playerId: string, side: Side) => {
+    updateDraft({
+      finishingPlayerId: playerId,
+      finishingSide: side,
+      winningSide: oppositeSide(side),
     });
   };
 
   const finishingTeamPlayers = matchState.config.players.filter(
     (p) => p.side === finishingSide
   );
+  const orderedSides: Side[] = [
+    matchState.sideMapping.left,
+    matchState.sideMapping.right,
+  ];
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-lg rounded-t-3xl border border-emerald-800/80 bg-[#0B241E] p-5 pb-7 shadow-2xl sm:rounded-3xl sm:p-6">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-emerald-800/80 bg-[#0B241E] p-5 pb-7 shadow-2xl sm:rounded-3xl sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-emerald-900/70 pb-3.5">
           <div className="flex items-center gap-2.5">
@@ -241,19 +300,58 @@ export const ResultMenuModal: React.FC<ResultMenuModalProps> = ({
         {step === 'B' && (
           <div className="mt-4 space-y-4">
             {/* Inferred Winner Banner + Safeguard Swap */}
-            {winningSide && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-800/70 bg-[#061814] px-3.5 py-2.5">
+            {effectiveWinningSide && (
+              <div
+                className={`flex items-center justify-between gap-3 rounded-xl border bg-[#061814] px-3.5 py-2.5 ${
+                  isFault ? 'border-amber-500/50' : 'border-emerald-800/70'
+                }`}
+              >
                 <div className="min-w-0">
                   <div className="text-[11px] text-emerald-100/65">
                     {t('resultModal.outcomePrefix')}{' '}
-                    <span className="font-semibold text-white">
+                    <span
+                      className={`font-semibold ${
+                        isFault ? 'text-amber-300' : 'text-white'
+                      }`}
+                    >
                       {t(`resultModal.outcomes.${outcome}.label`)}
                     </span>{' '}
                     · {t('resultModal.pointAwardedTo')}
                   </div>
-                  <div className="truncate text-sm font-bold text-emerald-300">
-                    {getSideLabel(winningSide)}
+                  <div className="flex items-center gap-1.5 truncate text-sm font-bold text-emerald-300">
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200 shrink-0">
+                      {t('court.sideUpper')} {effectiveWinningSide}
+                    </span>
+                    <span className="truncate">
+                      {getSideLabel(effectiveWinningSide)}
+                    </span>
                   </div>
+                  {isFault && faultPlayer && (
+                    <div className="truncate text-[11px] text-amber-200/80">
+                      {t('resultModal.faultExcludedNote', {
+                        player: faultPlayer.name,
+                      })}
+                    </div>
+                  )}
+                  {nextServePreview && !nextServePreview.isMatchWon && (
+                    <div className="mt-0.5 truncate text-[11px] text-amber-200/90">
+                      {t('resultModal.nextServeLabel')}{' '}
+                      <span className="font-semibold text-amber-300">
+                        {t('court.sideUpper')} {nextServePreview.servingSide}
+                      </span>
+                      {nextServePreview.serverName
+                        ? ` · ${nextServePreview.serverName}`
+                        : ''}{' '}
+                      (
+                      {nextServePreview.activeBox === 'right'
+                        ? t('resultModal.halfRight')
+                        : t('resultModal.halfLeft')}
+                      )
+                      {nextServePreview.changedEnds
+                        ? ` · ${t('pauseModal.changeOfEndsBadge')}`
+                        : ''}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -266,31 +364,135 @@ export const ResultMenuModal: React.FC<ResultMenuModalProps> = ({
               </div>
             )}
 
-            {/* Doubles Hitter Selector */}
-            {matchState.config.matchClass === 'doubles' &&
+            {/* Fault Penalty Player Selector (all players, ordered to match court halves) */}
+            {isFault ? (
+              <div>
+                <div className="mb-1.5 text-xs font-medium text-amber-200/90">
+                  {t('resultModal.faultCommittedBy')}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {orderedSides.map((side, idx) => {
+                    const teamPlayers = matchState.config.players.filter(
+                      (p) => p.side === side
+                    );
+                    const isServingSide = side === serviceInfo.servingSide;
+                    return (
+                      <div key={side} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[10px] font-semibold uppercase tracking-wide ${
+                              isServingSide
+                                ? 'text-amber-300'
+                                : 'text-emerald-100/55'
+                            }`}
+                          >
+                            {t('common.side')} {side} ·{' '}
+                            {idx === 0
+                              ? t('resultModal.halfLeft')
+                              : t('resultModal.halfRight')}
+                          </span>
+                          {isServingSide && (
+                            <span className="rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                              {t('court.servingUpper')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {teamPlayers.map((p) => {
+                            const isSelected = finishingPlayerId === p.id;
+                            const isServer = p.id === serviceInfo.serverId;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() =>
+                                  handleSelectFaultPlayer(p.id, p.side)
+                                }
+                                className={`flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold truncate transition-colors ${
+                                  isSelected
+                                    ? 'border-amber-300 bg-amber-400 text-slate-950'
+                                    : isServer
+                                      ? 'border-amber-500/45 bg-[#061814] text-amber-100 hover:border-amber-400'
+                                      : 'border-emerald-800/70 bg-[#061814] text-emerald-100/80 hover:border-amber-500/60 hover:text-white'
+                                }`}
+                              >
+                                {isServer && (
+                                  <span
+                                    className={`rounded px-1 py-0.5 font-mono text-[9px] font-bold leading-none shrink-0 ${
+                                      isSelected
+                                        ? 'bg-slate-950/20 text-slate-950'
+                                        : 'bg-amber-400/20 text-amber-300'
+                                    }`}
+                                    title={t('court.servingUpper')}
+                                  >
+                                    {t('resultModal.serverTag')}
+                                  </span>
+                                )}
+                                <span className="truncate">{p.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* Doubles Hitter Selector */
+              matchState.config.matchClass === 'doubles' &&
               finishingTeamPlayers.length > 1 && (
                 <div>
-                  <div className="mb-1.5 text-xs font-medium text-emerald-100/75">
-                    {t('resultModal.shotPlayedBy')}
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-emerald-100/75">
+                    <span>
+                      {t('resultModal.shotPlayedBy')} · {t('common.side')}{' '}
+                      {finishingSide}
+                    </span>
+                    {finishingSide === serviceInfo.servingSide && (
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                        {t('court.servingUpper')}
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {finishingTeamPlayers.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => updateDraft({ finishingPlayerId: p.id })}
-                        className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold truncate transition-colors ${
-                          finishingPlayerId === p.id
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'border border-emerald-800/70 bg-[#061814] text-emerald-100/80 hover:text-white'
-                        }`}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
+                    {finishingTeamPlayers.map((p) => {
+                      const isSelected = finishingPlayerId === p.id;
+                      const isServer = p.id === serviceInfo.serverId;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() =>
+                            updateDraft({ finishingPlayerId: p.id })
+                          }
+                          className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold truncate transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-500 text-slate-950'
+                              : isServer
+                                ? 'border border-amber-500/45 bg-[#061814] text-amber-100 hover:text-white'
+                                : 'border border-emerald-800/70 bg-[#061814] text-emerald-100/80 hover:text-white'
+                          }`}
+                        >
+                          {isServer && (
+                            <span
+                              className={`rounded px-1 py-0.5 font-mono text-[9px] font-bold leading-none shrink-0 ${
+                                isSelected
+                                  ? 'bg-slate-950/20 text-slate-950'
+                                  : 'bg-amber-400/20 text-amber-300'
+                              }`}
+                              title={t('court.servingUpper')}
+                            >
+                              {t('resultModal.serverTag')}
+                            </span>
+                          )}
+                          <span className="truncate">{p.name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
+              )
+            )}
 
             {/* Modifiers: Backhand & Deception */}
             <div>
@@ -374,7 +576,7 @@ export const ResultMenuModal: React.FC<ResultMenuModalProps> = ({
                   finishingShotType: selectedShotType,
                   isBackhand,
                   isDeception,
-                  winningSide,
+                  winningSide: effectiveWinningSide,
                   finishingPlayerId,
                 })
               }

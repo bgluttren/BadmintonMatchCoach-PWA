@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -71,10 +71,21 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
     () => ({ ...matchState.teamBBoxes })
   );
   const [note, setNote] = useState('');
+  const draftScoresRef = useRef<Record<number, { scoreA: number; scoreB: number }>>({});
 
   // Reset local draft whenever the modal opens or matchState identity/version updates
   useEffect(() => {
     if (!isOpen) return;
+    const initialDrafts: Record<number, { scoreA: number; scoreB: number }> = {};
+    matchState.completedGames.forEach((g) => {
+      initialDrafts[g.gameNumber] = { scoreA: g.scoreA, scoreB: g.scoreB };
+    });
+    initialDrafts[matchState.currentGame] = {
+      scoreA: matchState.scoreA,
+      scoreB: matchState.scoreB,
+    };
+    draftScoresRef.current = initialDrafts;
+
     setCurrentGame(matchState.currentGame);
     setScoreA(matchState.scoreA);
     setScoreB(matchState.scoreB);
@@ -235,15 +246,46 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
   };
 
   const handleSelectGame = (nextGame: number) => {
-    setCurrentGame(nextGame);
-    setCompletedGames((prev) => {
-      const nextList: GameScore[] = [];
-      for (let gNum = 1; gNum < nextGame; gNum++) {
-        const found = prev.find((g) => g.gameNumber === gNum);
-        if (found) {
-          nextList.push(found);
+    if (nextGame === currentGame) return;
+
+    draftScoresRef.current[currentGame] = { scoreA, scoreB };
+
+    const nextCompleted: GameScore[] = [];
+    for (let gNum = 1; gNum < nextGame; gNum++) {
+      const existing = completedGames.find((g) => g.gameNumber === gNum);
+      if (gNum === currentGame) {
+        if (scoreA > 0 || scoreB > 0) {
+          nextCompleted.push({
+            gameNumber: gNum,
+            scoreA,
+            scoreB,
+            winner: scoreA > scoreB ? 'A' : scoreB > scoreA ? 'B' : null,
+          });
+          continue;
+        }
+        if (existing) {
+          nextCompleted.push(existing);
+          continue;
+        }
+      }
+      if (existing) {
+        nextCompleted.push(existing);
+      } else {
+        const drafted = draftScoresRef.current[gNum];
+        if (drafted && (drafted.scoreA > 0 || drafted.scoreB > 0)) {
+          nextCompleted.push({
+            gameNumber: gNum,
+            scoreA: drafted.scoreA,
+            scoreB: drafted.scoreB,
+            winner:
+              drafted.scoreA > drafted.scoreB
+                ? 'A'
+                : drafted.scoreB > drafted.scoreA
+                  ? 'B'
+                  : null,
+          });
         } else {
-          nextList.push({
+          nextCompleted.push({
             gameNumber: gNum,
             scoreA: pointsPerGame,
             scoreB: Math.max(0, pointsPerGame - 4),
@@ -251,8 +293,20 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
           });
         }
       }
-      return nextList;
-    });
+    }
+
+    const existingForNext = completedGames.find((g) => g.gameNumber === nextGame);
+    const draftedForNext = draftScoresRef.current[nextGame];
+    const nextScores = existingForNext
+      ? { scoreA: existingForNext.scoreA, scoreB: existingForNext.scoreB }
+      : draftedForNext
+        ? { scoreA: draftedForNext.scoreA, scoreB: draftedForNext.scoreB }
+        : { scoreA: 0, scoreB: 0 };
+
+    setCompletedGames(nextCompleted);
+    setCurrentGame(nextGame);
+    setScoreA(nextScores.scoreA);
+    setScoreB(nextScores.scoreB);
   };
 
   const handleUpdateCompletedGameScore = (
@@ -261,24 +315,36 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
     delta: number
   ) => {
     setCompletedGames((prev) => {
-      const base = [...visibleCompletedGames];
-      return base.map((g) => {
-        if (g.gameNumber !== gameNumber) return g;
+      const nextList: GameScore[] = [];
+      for (let gNum = 1; gNum < currentGame; gNum++) {
+        const existing = prev.find((g) => g.gameNumber === gNum);
+        const item: GameScore = existing ?? {
+          gameNumber: gNum,
+          scoreA: pointsPerGame,
+          scoreB: Math.max(0, pointsPerGame - 4),
+          winner: 'A',
+        };
+        if (item.gameNumber !== gameNumber) {
+          nextList.push(item);
+          continue;
+        }
         const nextA =
           side === 'A'
-            ? Math.max(0, Math.min(maxPoints, g.scoreA + delta))
-            : g.scoreA;
+            ? Math.max(0, Math.min(maxPoints, item.scoreA + delta))
+            : item.scoreA;
         const nextB =
           side === 'B'
-            ? Math.max(0, Math.min(maxPoints, g.scoreB + delta))
-            : g.scoreB;
-        return {
-          ...g,
+            ? Math.max(0, Math.min(maxPoints, item.scoreB + delta))
+            : item.scoreB;
+        draftScoresRef.current[gNum] = { scoreA: nextA, scoreB: nextB };
+        nextList.push({
+          ...item,
           scoreA: nextA,
           scoreB: nextB,
           winner: nextA > nextB ? 'A' : nextB > nextA ? 'B' : null,
-        };
-      });
+        });
+      }
+      return nextList;
     });
   };
 
