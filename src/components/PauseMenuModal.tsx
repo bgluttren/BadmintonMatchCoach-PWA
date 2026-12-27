@@ -10,12 +10,14 @@ import {
   Flag,
   Gavel,
   HeartPulse,
+  HelpCircle,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Play,
   RefreshCw,
   Settings,
+  Share2,
   ShieldAlert,
   Sparkles,
   Timer,
@@ -42,6 +44,8 @@ import {
   PauseDraftState,
   PauseSubView,
 } from '../utils/storage';
+import { HelpModal } from './HelpModal';
+import { requestShareMatch } from '../utils/shareMatch';
 
 type UmpireRulingId =
   | 'serviceFault'
@@ -166,6 +170,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   } = activeDraft;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [selectedUmpireRuling, setSelectedUmpireRuling] =
     useState<UmpireRulingDef | null>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
@@ -185,6 +190,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       suppressClickRef.current = false;
       hasVibratedOvertimeRef.current = false;
       setSelectedUmpireRuling(null);
+      setIsHelpOpen(false);
       return;
     }
     hasVibratedOvertimeRef.current = false;
@@ -225,7 +231,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   }, [onClose, selectedUmpireRuling, setSubView, subView]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isHelpOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -234,7 +240,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSwipeBackAction, isOpen]);
+  }, [handleSwipeBackAction, isHelpOpen, isOpen]);
 
   const updateDraft = (patch: Partial<PauseDraftState>) => {
     onDraftChange({
@@ -557,14 +563,25 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               {t(`pauseModal.titles.${subView}`)}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={subView === 'menu' ? handleResumeAndLog : onClose}
-            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 hover:bg-emerald-900"
-            aria-label={t('pauseModal.resumeCourt')}
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsHelpOpen(true)}
+              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-emerald-800/70 bg-[#061814] text-emerald-300 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950 hover:text-emerald-200"
+              aria-label={t('helpModal.buttonLabel')}
+              title={t('helpModal.buttonLabel')}
+            >
+              <HelpCircle className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={subView === 'menu' ? handleResumeAndLog : onClose}
+              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 hover:bg-emerald-900"
+              aria-label={t('pauseModal.resumeCourt')}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Middle Content */}
@@ -928,8 +945,17 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => requestShareMatch(matchState)}
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    {t('common.shareMatch')}
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => exportMatchAsJSON(matchState)}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
                   >
                     <Download className="h-3.5 w-3.5" />
                     {t('common.exportJson')}
@@ -1306,6 +1332,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
       </div>
+      <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
     </div>
   );
 };

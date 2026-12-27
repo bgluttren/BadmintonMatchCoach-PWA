@@ -90,7 +90,27 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 ### 7. Multi-Language Support & External Language Packs
 - **English (`en`) Default Built-In**: All UI strings, court labels, modals, and engine notices are externalized into `src/i18n/en.ts`, ensuring English always works offline out of the box with automatic key-level fallback.
 - **Site-Hosted Language Packs (`/locales/`)**: Hosts `/locales/manifest.json`, `/locales/en.json`, and `/locales/sv.json` (Swedish) on the site. New languages can be added simply by dropping a `<lang>.json` file into `public/locales/` and registering it in `manifest.json`.
-- **On-Demand Loading & Offline Caching**: Users can switch languages via the header language picker, load a custom language pack from any URL, import a local `.json` file, or download `en.json` as a translation template. Loaded packs are cached in `localStorage` (`_v2`) and via Workbox `locales-json-cache-v2` (`NetworkFirst`).
+- **On-Demand Loading & Offline Caching**: Users can switch languages via the header language picker, load a custom language pack from any URL, import a local `.json` file, or download `en.json` as a translation template. Loaded packs are cached in `localStorage` (`badminton_match_coach_lang_packs_v2`) and via Workbox `badminton-match-coach-locales-json-v2` (`NetworkFirst`, scoped to this app's base path).
+
+### 8. Shared-Origin Storage & Cache Isolation
+Because this app may be hosted in a subdirectory (e.g. `/BGL/Badminton/`) on the same domain (origin) as other apps, remember that **IndexedDB, `localStorage`, `sessionStorage`, and Cache Storage (`window.caches`) are all origin-wide in browsers — NOT subdirectory-isolated**. Only Service Worker registration `scope` is path-isolated.
+
+To prevent any collisions with sibling apps on the same domain, all storage and cache identifiers are strictly namespaced:
+
+| Layer | Identifier(s) | Scope / Notes |
+| :--- | :--- | :--- |
+| **PWA Manifest / SW Scope** | `id: '/BGL/Badminton/'`, `scope: '/BGL/Badminton/'`, `start_url: '/BGL/Badminton/?v=6'` | Path-isolated from sibling apps |
+| **IndexedDB** | `BadmintonMatchCoachDB` (v1, stores: `kv`, `archived_matches`) | Unique app-specific DB name |
+| **`localStorage`** | `badminton_match_coach_active_v1`, `badminton_match_coach_session_v1`, `badminton_match_coach_rally_draft_v1`, `badminton_match_coach_setup_draft_v1`, `badminton_match_coach_last_rules_v1`, `badminton_match_coach_archive_v1`, `badminton_match_coach_import_path_v1`, `badminton_match_coach_lang_active_v1`, `badminton_match_coach_lang_packs_v2`, `badminton_match_coach_lang_manifest_v2` | All keys prefixed with `badminton_match_coach_` |
+| **`sessionStorage`** | `badminton_match_coach_iab_dismissed_v1` | Prefixed with `badminton_match_coach_` |
+| **Workbox Precache (`cacheId`)** | `badminton-match-coach` (`cleanupOutdatedCaches: true`) | Prefixed precache storage; only cleans this app's outdated caches |
+| **Workbox Runtime Caches** | `badminton-match-coach-google-fonts-v1`, `badminton-match-coach-gstatic-fonts-v1`, `badminton-match-coach-locales-json-v2` (URL pattern scoped to `${basePath}locales/*.json`) | Unique cache names so `maxEntries` eviction never deletes other apps' files |
+
+**Rules for future changes:**
+- Always prefix new `localStorage`/`sessionStorage` keys with `badminton_match_coach_`.
+- Always prefix new Workbox `cacheName` values with `badminton-match-coach-` and scope same-origin `urlPattern` rules to this app's `basePath`.
+- Never use global clears such as `localStorage.clear()`, `sessionStorage.clear()`, `caches.delete()` on unprefixed names, `indexedDB.deleteDatabase()` on other names, or unregistering unrelated Service Workers.
+- Never place two different apps at the same subdirectory/scope.
 
 ---
 

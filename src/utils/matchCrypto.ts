@@ -635,6 +635,17 @@ export function encodeEncryptedMatchFile(state: MatchState): Uint8Array {
   }
 }
 
+/**
+ * Produces the smallest encrypted BMC1 payload suitable for share URLs by omitting
+ * the undo historyStack while keeping every rally, shot, pause event, score, and setting.
+ */
+export function encodeEncryptedMatchShareBytes(state: MatchState): Uint8Array {
+  return encodeEncryptedMatchFile({
+    ...state,
+    historyStack: [],
+  });
+}
+
 export type MatchImportErrorCode =
   | 'invalid_format'
   | 'decryption_failed'

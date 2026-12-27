@@ -20,6 +20,11 @@ export const en = {
     live: 'Live',
     splashSubtitle: 'Eyes-Free BWF Match Tracker & Tactical Analysis',
     tapToContinue: 'Tap anywhere to continue',
+    matchSavedTitle: 'Match saved',
+    matchSavedHint: 'Saved to your Downloads folder.',
+    copyFilename: 'Copy filename',
+    filenameCopied: 'Copied',
+    shareMatch: 'Share',
   },
   setup: {
     title: 'New Match Setup',
@@ -414,6 +419,7 @@ export const en = {
   pwa: {
     installApp: 'Install App',
     installOnIOS: 'Install on iOS',
+    installGuideBtn: 'Install',
     iosGuideTitle: 'Install Badminton Match Coach PWA',
     iosStep1: '1. Tap the',
     iosStep1Bold: 'Share',
@@ -422,6 +428,17 @@ export const en = {
     iosStep2Bold: 'Add to Home Screen',
     iosStep2End: 'to hide Safari’s bottom buttons and track offline in full screen.',
     iosBottomBarTip: 'Tip: To also lock iPhone’s bottom swipe bar during matches, enable Guided Access in iOS Settings → Accessibility.',
+    browserGuideTitle: 'Install in Your Browser',
+    browserGuideIntro:
+      'Install Badminton Match Coach to run full-screen offline and protect your saved matches.',
+    browserGuideChrome:
+      'Chrome / Edge (Android & Desktop): Open the menu (⋮) and choose "Install app" or "Add to Home screen".',
+    browserGuideSamsung:
+      'Samsung Internet: Tap the menu (≡) → "Add page to" → "Home screen".',
+    browserGuideFirefox:
+      'Firefox (Android): Open the menu (⋮) and choose "Install" or "Add to Home screen".',
+    browserGuideSafariMac:
+      'Safari (Mac): Choose File → "Add to Dock".',
     offlineBadge: 'Offline Mode · Saved locally',
   },
   breakout: {
@@ -434,6 +451,10 @@ export const en = {
     browser: 'Browser',
     inAppBrowser: 'In-App Browser',
     descriptionSuffix: 'and install it as a PWA.',
+    sharedMatchPreserved:
+      'Your shared match link is kept intact when you open in {browser} or copy the link.',
+    sharedMatchTooLongForIntent:
+      'This match link is too long for direct launch in Android. Copy the link below and paste it in {browser} to keep the entire match.',
     idbTitle: 'IndexedDB & Local Data:',
     idbDesc:
       'Data saved inside {appName} stays trapped in a temporary WebView and may be cleared when the app closes.',
@@ -453,6 +474,8 @@ export const en = {
     iosMetaStep2Pre: 'Choose',
     iosMetaStep2Bold: 'Open in External Browser / Safari',
     iosMetaStep2Post: ', then save to your Home Screen.',
+    iosGenericTip:
+      'Look for the ···, ⋮, or Safari compass icon in {appName} and choose "Open in Safari" / "Open in external browser".',
     androidStep1Pre: 'Tap',
     androidStep1Bold: 'Open in System Browser',
     androidStep1Mid: 'below, or tap',
@@ -464,6 +487,9 @@ export const en = {
     openInSystemBrowser: 'Open in System Browser',
     linkCopied: 'Link Copied — Paste in {browser}',
     copyLink: 'Copy Link to Open in {browser}',
+    copySharedMatchLink: 'Copy Link (with Match) for {browser}',
+    copiedManualHint:
+      'Could not copy automatically. Long-press the link below to copy it:',
     continueAnyway: 'Continue in {appName} anyway (temporary storage)',
   },
   languageModal: {
@@ -565,6 +591,98 @@ export const en = {
     confirmReplaceActive: 'Replace & Continue',
     analyseLoadedBtn: 'Analyse Match',
     resumeLoadedBtn: 'Resume on Court',
+  },
+  helpModal: {
+    buttonLabel: 'Help',
+    title: 'Quick Guide',
+    subtitle: 'A simple overview of how to set up and track a match.',
+    gotIt: 'Got it',
+    tip: 'Your match is saved automatically on this device and works offline.',
+    copyright: 'Copyright © 2026 Bo-Göran Luttrén (Applies to the App only)',
+    sections: {
+      setup: {
+        title: '1. Before the Match',
+        items: [
+          'Choose discipline (MS, WS, MD, WD, XD), age category, BWF rules, and player names.',
+          'Set who serves first and starting court ends in Toss & Starting Lineup, then start the match.',
+          'Use Load Saved Match to open a previously exported .BMCMatch or .json file.',
+        ],
+      },
+      court: {
+        title: '2. On the Court (Gestures)',
+        items: {
+          tap: {
+            label: 'Quick tap',
+            desc: 'Log each shot where it is played. If you miss a shot, ghost shots are filled in automatically.',
+          },
+          drag: {
+            label: 'Hold & drag',
+            desc: 'Hold and drag the last shot tap to adjust position, choose IN/OUT/LET/FAULT, and select the finishing shot type.',
+          },
+          holdPause: {
+            label: 'Hold between rallies',
+            desc: 'Long-press on the court before the next serve to open the Pause Menu.',
+          },
+          swipeLeft: {
+            label: 'Swipe left',
+            desc: 'Undo the last shot, or reopen the previous completed rally.',
+          },
+          swipeRight: {
+            label: 'Swipe right',
+            desc: 'Redo a shot you just undid.',
+          },
+        },
+      },
+      result: {
+        title: '3. Finishing a Rally',
+        items: [
+          'Pick IN, OUT, FAULT, or LET. For IN, OUT, or FAULT, confirm the finishing shot and player (LET replays immediately).',
+          'You can optionally mark Backhand or Deception before confirming.',
+          'Score, server, and service box update automatically. When BWF intervals are enabled, the Pause Menu opens and ends switch automatically.',
+        ],
+      },
+      pause: {
+        title: '4. Pause Menu & Analysis',
+        items: [
+          'Track rest countdowns and match time, and log court cleaning, shuttle changes, other pauses, umpire calls, or video calls.',
+          'Use Adjust Score, Ends & Server if you need to fix the score, swap ends, or change the next server.',
+          'Open Analyse for the placement map, finishing shot distribution, score flow & heat graph, and rally history with replay. Use Save Match to export a backup (.BMCMatch).',
+        ],
+      },
+      shareApp: {
+        title: '5. Share the App',
+        desc: 'Let another coach or player scan this QR code to open the app on their phone.',
+        shareText: 'Open Badminton Match Coach on your phone:',
+      },
+    },
+  },
+  shareModal: {
+    title: 'Share Match',
+    subtitle: 'Send this link so anyone can open the match directly in the app.',
+    linkLabel: 'Shareable link',
+    sizeInfo: 'Length: {chars} characters (~{kb} KB)',
+    copyLinkBtn: 'Copy link',
+    copiedBtn: 'Copied!',
+    nativeShareBtn: 'Share via device',
+    privacyNote:
+      'The entire match is compressed and encrypted inside the link after # — no server storage is needed.',
+    longLinkWarning:
+      'This match is large, so the link is long. Some chat apps or SMS may cut it off. If the link fails to open, use Save Match (.BMCMatch) instead.',
+    saveFileFallbackBtn: 'Save Match (.BMCMatch)',
+    incomingTitle: 'Shared Match Received',
+    incomingBadge: 'Saved to your archive',
+    incomingFinishedNote: 'This match is finished and ready to analyse.',
+    incomingUnfinishedNote:
+      'This match is still in progress. You can analyse it or continue tracking on court.',
+    replaceActiveWarning:
+      'You currently have an unfinished match on court. Continuing this shared match on court will replace it.',
+    analyseBtn: 'Analyse Match',
+    resumeBtn: 'Continue on Court',
+    confirmReplaceBtn: 'Replace & Continue',
+    errorTitle: 'Could Not Open Shared Match',
+    errorBody:
+      'The share link appears incomplete or damaged (for example, shortened by a messaging app). Ask the sender to send the .BMCMatch file instead.',
+    shareText: 'Open this badminton match in Match Coach: {match}',
   },
 } as const;
 

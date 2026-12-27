@@ -7,9 +7,11 @@ import {
   Download,
   FolderOpen,
   Globe,
+  HelpCircle,
   Play,
   RotateCcw,
   Settings,
+  Share2,
   Trophy,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -33,9 +35,11 @@ import {
   JUNIOR_AGE_CATEGORIES,
   VETERAN_AGE_CATEGORIES,
 } from '../utils/bwfEngine';
+import { HelpModal } from './HelpModal';
 import { LanguageModal } from './LanguageModal';
 import { LoadSavedMatchModal } from './LoadSavedMatchModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { requestShareMatch } from '../utils/shareMatch';
 import {
   clearSetupDraft,
   exportMatchAsJSON,
@@ -100,6 +104,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
   const activeConfig = activeMatchForSettings?.config ?? null;
   const { lang, t } = useI18n();
   const [isLangOpen, setIsLangOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isLoadMatchOpen, setIsLoadMatchOpen] = useState(false);
   const [initialDraft] = useState(() =>
     isEditingActiveMatch ? null : loadSetupDraft()
@@ -666,6 +671,16 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
           </span>
           {!isEditingActiveMatch && (
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsHelpOpen(true)}
+                aria-label={t('helpModal.buttonLabel')}
+                title={t('helpModal.buttonLabel')}
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/80 bg-[#0B241E] px-2.5 py-1.5 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950"
+              >
+                <HelpCircle className="h-4 w-4 text-emerald-400" />
+                <span className="hidden sm:inline">{t('helpModal.buttonLabel')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsLangOpen(true)}
@@ -1667,6 +1682,15 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => requestShareMatch(m)}
+                        className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/70 px-3 text-xs font-semibold text-emerald-100/80 hover:bg-emerald-950"
+                        title={t('common.shareMatch')}
+                        aria-label={t('common.shareMatch')}
+                      >
+                        <Share2 className="h-3.5 w-3.5 text-emerald-400" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => exportMatchAsJSON(m)}
                         className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/70 px-3 text-xs font-semibold text-emerald-100/80 hover:bg-emerald-950"
                         title={t('common.exportJson')}
@@ -1684,6 +1708,7 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
       </main>
 
       <LanguageModal isOpen={isLangOpen} onClose={() => setIsLangOpen(false)} />
+      <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 
       {props.mode !== 'active-match-settings' && (
         <LoadSavedMatchModal

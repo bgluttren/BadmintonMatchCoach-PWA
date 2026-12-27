@@ -557,25 +557,37 @@ export async function clearCustomDirectoryHandle(): Promise<void> {
   await idbDelete(IDB_STORE_KV, 'custom_match_dir_handle');
 }
 
-export function exportMatchAsJSON(state: MatchState): void {
+export const MATCH_SAVED_EVENT = 'bmc:match-saved';
+
+export function exportMatchAsJSON(state: MatchState): string {
   const encryptedBytes = encodeEncryptedMatchFile(state);
   const safeBuffer = new Uint8Array(encryptedBytes);
   const blob = new Blob([safeBuffer], {
     type: 'application/octet-stream',
   });
   const url = URL.createObjectURL(blob);
-  const safeName = (state.config.matchName || 'match')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
+  const safeName =
+    (state.config.matchName || 'match')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '') || 'match';
   const dateStr = new Date().toISOString().slice(0, 10);
+  const filename = `badmintonmatchcoach_${safeName}_${dateStr}.BMCMatch`;
   const a = document.createElement('a');
   a.href = url;
-  a.download = `badmintonmatchcoach_${safeName}_${dateStr}.BMCMatch`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<{ filename: string }>(MATCH_SAVED_EVENT, {
+        detail: { filename },
+      })
+    );
+  }
+  return filename;
 }
 
 export async function importMatchFromFile(file: File): Promise<MatchState> {

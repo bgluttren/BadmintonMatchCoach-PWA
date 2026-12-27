@@ -1,57 +1,84 @@
 import { useEffect, useState } from 'react';
+import {
+  detectInAppBrowser,
+  isStandaloneDisplayMode,
+} from '../utils/inAppBrowser';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+// Capture beforeinstallprompt eagerly at module load so we never miss it before React mounts
+let cachedDeferredPrompt: BeforeInstallPromptEvent | null = null;
+const promptListeners = new Set<() => void>();
+
+function notifyPromptListeners() {
+  promptListeners.forEach((cb) => cb());
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    cachedDeferredPrompt = e as BeforeInstallPromptEvent;
+    notifyPromptListeners();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    cachedDeferredPrompt = null;
+    notifyPromptListeners();
+  });
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+    useState<BeforeInstallPromptEvent | null>(() => cachedDeferredPrompt);
+  const [isInstalled, setIsInstalled] = useState(() => isStandaloneDisplayMode());
   const [isIOS, setIsIOS] = useState(false);
+  const [isInApp, setIsInApp] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.matchMedia('(display-mode: fullscreen)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone ===
-        true;
-    setIsInstalled(isStandalone);
+    setIsInstalled(isStandaloneDisplayMode());
+    setIsIOS(/iphone|ipad|ipod/i.test(window.navigator.userAgent));
+    setIsInApp(detectInAppBrowser().isInApp);
 
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(isIOSDevice);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    const syncPrompt = () => {
+      setDeferredPrompt(cachedDeferredPrompt);
     };
+    promptListeners.add(syncPrompt);
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      cachedDeferredPrompt = null;
       setDeferredPrompt(null);
     };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
+    const mqStandalone = window.matchMedia?.('(display-mode: standalone)');
+    const mqFullscreen = window.matchMedia?.('(display-mode: fullscreen)');
+    const handleDisplayModeChange = () => {
+      setIsInstalled(isStandaloneDisplayMode());
+    };
+    mqStandalone?.addEventListener?.('change', handleDisplayModeChange);
+    mqFullscreen?.addEventListener?.('change', handleDisplayModeChange);
+
     return () => {
-      window.removeEventListener(
-        'beforeinstallprompt',
-        handleBeforeInstallPrompt
-      );
+      promptListeners.delete(syncPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      mqStandalone?.removeEventListener?.('change', handleDisplayModeChange);
+      mqFullscreen?.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
   const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
+    const promptEvent = deferredPrompt ?? cachedDeferredPrompt;
+    if (!promptEvent) return false;
+    await promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice;
+    cachedDeferredPrompt = null;
+    setDeferredPrompt(null);
     if (outcome === 'accepted') {
       setIsInstalled(true);
-      setDeferredPrompt(null);
       return true;
     }
     return false;
@@ -61,6 +88,7 @@ export function usePWAInstall() {
     isInstallable: !!deferredPrompt,
     isInstalled,
     isIOS,
+    isInApp,
     install,
   };
 }

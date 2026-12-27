@@ -15,7 +15,13 @@ import {
   createInitialResultDraft,
   ResultMenuModal,
 } from './components/ResultMenuModal';
+import {
+  IncomingSharedMatchModal,
+  IncomingSharedState,
+} from './components/IncomingSharedMatchModal';
 import { RestartSyncModal } from './components/RestartSyncModal';
+import { SaveMatchToast } from './components/SaveMatchToast';
+import { ShareMatchModal } from './components/ShareMatchModal';
 import { SplashScreen } from './components/SplashScreen';
 import {
   GameScore,
@@ -37,12 +43,19 @@ import {
   oppositeSide,
   undoLastCompletedRally,
 } from './utils/bwfEngine';
-import { detectInAppBrowser } from './utils/inAppBrowser';
+import {
+  captureInitialLaunchUrl,
+  detectInAppBrowser,
+} from './utils/inAppBrowser';
 import {
   exitImmersiveFullscreen,
   isInFullscreen,
   requestImmersiveFullscreen,
 } from './utils/fullscreen';
+import {
+  clearSharedMatchFromUrl,
+  parseSharedMatchFromLocation,
+} from './utils/shareMatch';
 import {
   ActiveSessionState,
   archiveMatch,
@@ -117,6 +130,8 @@ export default function App() {
   );
   const [archiveAnalyseTarget, setArchiveAnalyseTarget] =
     useState<MatchState | null>(null);
+  const [incomingShared, setIncomingShared] =
+    useState<IncomingSharedState>(null);
   const [showSplash, setShowSplash] = useState(true);
   const handleCloseSplash = useCallback(() => setShowSplash(false), []);
   const [isFullscreen, setIsFullscreen] = useState(() => isInFullscreen());
@@ -208,6 +223,31 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Detect and open shared match links (#match=... or ?match=...) on load or hash navigation
+  useEffect(() => {
+    const inspectLocation = () => {
+      captureInitialLaunchUrl();
+      const parsed = parseSharedMatchFromLocation(
+        window.location.search,
+        window.location.hash
+      );
+      if (parsed.status === 'none') return;
+      clearSharedMatchFromUrl();
+      setShowSplash(false);
+      if (parsed.status === 'error') {
+        setIncomingShared({ kind: 'error' });
+        return;
+      }
+      archiveMatch(parsed.matchState);
+      setArchivedMatches(loadArchivedMatches());
+      setIncomingShared({ kind: 'ok', matchState: parsed.matchState });
+    };
+
+    inspectLocation();
+    window.addEventListener('hashchange', inspectLocation);
+    return () => window.removeEventListener('hashchange', inspectLocation);
   }, []);
 
   const scheduleLightweightRallySave = useCallback(() => {
@@ -1044,13 +1084,6 @@ export default function App() {
             onImportMatchToArchive={handleImportMatchToArchive}
             onLoadImportedMatchAsActive={handleLoadImportedMatchAsActive}
           />
-          {archiveAnalyseTarget && (
-            <AnalyseModal
-              isOpen={true}
-              matchState={archiveAnalyseTarget}
-              onClose={() => setArchiveAnalyseTarget(null)}
-            />
-          )}
         </>
       ) : (
         <>
@@ -1137,7 +1170,31 @@ export default function App() {
         </>
       )}
 
+      {archiveAnalyseTarget && (
+        <AnalyseModal
+          isOpen={true}
+          matchState={archiveAnalyseTarget}
+          onClose={() => setArchiveAnalyseTarget(null)}
+        />
+      )}
+      <IncomingSharedMatchModal
+        incoming={incomingShared}
+        hasActiveUnfinishedMatch={
+          !!matchState && !matchState.matchWinner
+        }
+        onClose={() => setIncomingShared(null)}
+        onAnalyse={(m) => {
+          setIncomingShared(null);
+          setArchiveAnalyseTarget(m);
+        }}
+        onResumeOnCourt={(m) => {
+          setIncomingShared(null);
+          handleLoadImportedMatchAsActive(m);
+        }}
+      />
+      <ShareMatchModal />
       <OfflineIndicator />
+      <SaveMatchToast />
       <InAppBrowserBreakout />
       {showSplash && <SplashScreen onComplete={handleCloseSplash} />}
     </>

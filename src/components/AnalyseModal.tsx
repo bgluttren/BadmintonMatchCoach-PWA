@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   PauseCircle,
+  Share2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -35,6 +36,7 @@ import {
   VIEWBOX_X,
   VIEWBOX_Y,
 } from '../utils/bwfEngine';
+import { requestShareMatch } from '../utils/shareMatch';
 import { exportMatchAsJSON } from '../utils/storage';
 import { RallyPreviewModal } from './RallyPreviewModal';
 import { ScoreHeatGraph } from './ScoreHeatGraph';
@@ -550,7 +552,17 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => requestShareMatch(matchState)}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-800/70 bg-[#0B241E] px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-950"
+              aria-label={t('common.shareMatch')}
+              title={t('common.shareMatch')}
+            >
+              <Share2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">{t('common.shareMatch')}</span>
+            </button>
             <button
               type="button"
               onClick={() => exportMatchAsJSON(matchState)}
