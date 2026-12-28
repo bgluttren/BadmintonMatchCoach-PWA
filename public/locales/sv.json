@@ -351,6 +351,21 @@
       "streakBadge": "{winner}: +{count} raka",
       "concededBadge": "-{count} tapp"
     },
+    "rallyLength": {
+      "title": "Vunna poäng efter duelllängd",
+      "subtitle": "Baserat på antal slag per poänggivande duell (korta, medellånga, långa).",
+      "empty": "Registrera poänggivande dueller med slag för att se statistik över duelllängd.",
+      "shortLabel": "Korta",
+      "shortRange": "1–4 slag",
+      "mediumLabel": "Medellånga",
+      "mediumRange": "5–9 slag",
+      "longLabel": "Långa",
+      "longRange": "10+ slag",
+      "totalBadge": "{count} p",
+      "longestLabel": "Längsta duellen",
+      "longestValue": "{shots} slag · Set {game} ({scoreA}–{scoreB}) · {winner}",
+      "longRallyBadge": "{count} slag"
+    },
     "rallyList": {
       "title": "Alla dueller & rallystatistik",
       "countBadge": "{count} dueller",
@@ -643,7 +658,8 @@
         "shareText": "Öppna Badminton Match Coach i din mobil:"
       }
     },
-    "copyright": "Copyright © 2026 Bo-Göran Luttrén (Gäller endast Appen)"
+    "copyright": "Copyright © 2026 Bo-Göran Luttrén (Gäller endast Appen)",
+    "disclaimer": "Ansvarsfriskrivning: All matchdata sparas lokalt på din enhet och tillhör dig. Appen tillhandahålls som ett hjälpmedel för poängräkning och analys."
   },
   "shareModal": {
     "title": "Dela match",

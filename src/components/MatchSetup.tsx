@@ -50,8 +50,36 @@ import {
   saveSetupDraft,
 } from '../utils/storage';
 
+const HELP_SEEN_DATE_KEY = 'badminton_match_coach_help_seen_date_v1';
+
+function getTodayLocalDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function markHelpSeenToday(): void {
+  try {
+    localStorage.setItem(HELP_SEEN_DATE_KEY, getTodayLocalDateKey());
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function hasSeenHelpToday(): boolean {
+  try {
+    return localStorage.getItem(HELP_SEEN_DATE_KEY) === getTodayLocalDateKey();
+  } catch {
+    return true;
+  }
+}
+
 interface MatchSetupCommonProps {
   archivedMatches: MatchState[];
+  isSplashVisible?: boolean;
+  suppressAutoHelp?: boolean;
 }
 
 type MatchSetupProps = MatchSetupCommonProps &
@@ -106,6 +134,30 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isLoadMatchOpen, setIsLoadMatchOpen] = useState(false);
+
+  const hasUnfinishedActiveMatch = Boolean(
+    existingActiveMatch && !existingActiveMatch.matchWinner
+  );
+
+  useEffect(() => {
+    if (
+      isEditingActiveMatch ||
+      props.isSplashVisible ||
+      props.suppressAutoHelp ||
+      hasUnfinishedActiveMatch
+    ) {
+      return;
+    }
+    if (!hasSeenHelpToday()) {
+      markHelpSeenToday();
+      setIsHelpOpen(true);
+    }
+  }, [
+    isEditingActiveMatch,
+    props.isSplashVisible,
+    props.suppressAutoHelp,
+    hasUnfinishedActiveMatch,
+  ]);
   const [initialDraft] = useState(() =>
     isEditingActiveMatch ? null : loadSetupDraft()
   );
@@ -673,7 +725,10 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsHelpOpen(true)}
+                onClick={() => {
+                  markHelpSeenToday();
+                  setIsHelpOpen(true);
+                }}
                 aria-label={t('helpModal.buttonLabel')}
                 title={t('helpModal.buttonLabel')}
                 className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-800/80 bg-[#0B241E] px-2.5 py-1.5 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950"
@@ -1708,7 +1763,12 @@ export const MatchSetup: React.FC<MatchSetupProps> = (props) => {
       </main>
 
       <LanguageModal isOpen={isLangOpen} onClose={() => setIsLangOpen(false)} />
-      <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+      <HelpModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        onOpenLanguage={() => setIsLangOpen(true)}
+        isLanguageOpen={isLangOpen}
+      />
 
       {props.mode !== 'active-match-settings' && (
         <LoadSavedMatchModal

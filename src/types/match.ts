@@ -144,11 +144,87 @@ export type PauseReason =
   | 'Umpire Call'
   | 'Video Call';
 
+export type UmpireRulingId =
+  | 'serviceFault'
+  | 'lineOverrule'
+  | 'yellowCard'
+  | 'redCard'
+  | 'blackCard'
+  | 'medical'
+  | 'walkover'
+  | 'general';
+
+export interface PauseSyncMeta {
+  fromGame: number;
+  toGame: number;
+  fromScoreA: number;
+  fromScoreB: number;
+  toScoreA: number;
+  toScoreB: number;
+  sidesSwapped?: boolean;
+  receiversSwapped?: boolean;
+  serverPlayerId?: string;
+  serverPlayerName?: string;
+}
+
+export type PauseEventMeta =
+  | {
+      kind: 'interval';
+      intervalKind: IntervalKind;
+      gameNumber: number;
+      nextGameNumber?: number;
+      points?: number;
+      seconds: number;
+      changeOfEnds?: boolean;
+    }
+  | {
+      kind: 'cleaning';
+      seconds: number;
+    }
+  | {
+      kind: 'shuttle';
+      shuttleNumber: number;
+    }
+  | {
+      kind: 'other';
+      seconds: number;
+    }
+  | {
+      kind: 'combined';
+      reasons: PauseReason[];
+      seconds: number;
+      changeOfEnds?: boolean;
+      rulingId?: UmpireRulingId;
+      videoVerdictIndex?: number;
+      playerId?: string;
+      playerName?: string;
+      faultPenalty?: boolean;
+    }
+  | {
+      kind: 'umpire';
+      rulingId: UmpireRulingId;
+      playerId?: string;
+      playerName?: string;
+      faultPenalty?: boolean;
+      changeOfEnds?: boolean;
+    }
+  | {
+      kind: 'video';
+      verdictIndex: number;
+      seconds: number;
+      changeOfEnds?: boolean;
+    }
+  | {
+      kind: 'sync';
+      sync: PauseSyncMeta;
+    };
+
 export interface PauseEvent {
   id: string;
   type: PauseEventType;
   reasons?: PauseReason[];
   detail: string;
+  meta?: PauseEventMeta;
   note?: string;
   changeOfEnds?: boolean;
   playerId?: string;

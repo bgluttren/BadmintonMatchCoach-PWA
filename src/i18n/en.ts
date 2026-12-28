@@ -343,6 +343,21 @@ export const en = {
       streakBadge: '{winner}: +{count} in a row',
       concededBadge: '-{count} run',
     },
+    rallyLength: {
+      title: 'Points Won by Rally Length',
+      subtitle: 'Based on shots per scored rally (short, medium, long).',
+      empty: 'Log scored rallies with shots to see rally length statistics.',
+      shortLabel: 'Short',
+      shortRange: '1–4 shots',
+      mediumLabel: 'Medium',
+      mediumRange: '5–9 shots',
+      longLabel: 'Long',
+      longRange: '10+ shots',
+      totalBadge: '{count} pts',
+      longestLabel: 'Longest rally',
+      longestValue: '{shots} shots · G{game} ({scoreA}–{scoreB}) · {winner}',
+      longRallyBadge: '{count} shots',
+    },
     rallyList: {
       title: 'Rally Log & Statistics',
       countBadge: '{count} rallies',
@@ -598,6 +613,7 @@ export const en = {
     subtitle: 'A simple overview of how to set up and track a match.',
     gotIt: 'Got it',
     tip: 'Your match is saved automatically on this device and works offline.',
+    disclaimer: 'Disclaimer: Match data is stored locally on your device and remains entirely yours. The app is provided as a scoring and analysis aid without formal warranty.',
     copyright: 'Copyright © 2026 Bo-Göran Luttrén (Applies to the App only)',
     sections: {
       setup: {

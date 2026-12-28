@@ -25,6 +25,10 @@ import {
   VIEWBOX_X,
   VIEWBOX_Y,
 } from '../utils/bwfEngine';
+import {
+  formatPauseEventDetail,
+  formatPauseEventTypeLabel,
+} from '../utils/pauseEventText';
 
 interface BadmintonCourtProps {
   matchState: MatchState;
@@ -73,7 +77,7 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   onOpenResultMenu,
   onOpenPauseMenu,
 }) => {
-  const { t } = useI18n();
+  const { t, tList } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const gesturesRef = useRef<Map<number, ActiveGesture>>(new Map());
@@ -177,23 +181,46 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   useEffect(() => {
     if (matchState.lastEvent) {
       let params = matchState.lastEvent.params;
-      if (
-        matchState.lastEvent.key === 'engineEvents.pauseEventToast' &&
-        params?.type
-      ) {
-        const typeMap: Record<PauseEventType, string> = {
-          'Umpire Call': t('pauseModal.umpireCall'),
-          Cleaning: t('pauseModal.cleaning'),
-          'Shuttle Change': t('pauseModal.shuttleChange'),
-          'Video Call': t('pauseModal.videoCall'),
-          Interval: t('pauseModal.intervalLabel'),
-          Sync: t('pauseModal.syncLabel'),
-          Other: t('pauseModal.other'),
-          Combined: t('analyseModal.rallyList.pauseRowBadge'),
-        };
-        const mappedType =
-          typeMap[params.type as PauseEventType] ?? String(params.type);
-        params = { ...params, type: mappedType };
+      if (matchState.lastEvent.key === 'engineEvents.pauseEventToast') {
+        const pauseEventId =
+          typeof params?.pauseEventId === 'string'
+            ? params.pauseEventId
+            : undefined;
+        const matchedPause = pauseEventId
+          ? matchState.pauseEvents.find((p) => p.id === pauseEventId)
+          : undefined;
+        if (matchedPause) {
+          const playersById = new Map(
+            matchState.config.players.map((p) => [p.id, p])
+          );
+          const localizedType = formatPauseEventTypeLabel(matchedPause, t);
+          const baseDetail = formatPauseEventDetail(
+            matchedPause,
+            t,
+            tList,
+            playersById
+          );
+          const note = matchedPause.note?.trim() || '';
+          const localizedDetail =
+            note && baseDetail && baseDetail !== note
+              ? `${baseDetail} — ${note}`
+              : baseDetail || note;
+          params = { type: localizedType, detail: localizedDetail };
+        } else if (params?.type) {
+          const typeMap: Record<PauseEventType, string> = {
+            'Umpire Call': t('pauseModal.umpireCall'),
+            Cleaning: t('pauseModal.cleaning'),
+            'Shuttle Change': t('pauseModal.shuttleChange'),
+            'Video Call': t('pauseModal.videoCall'),
+            Interval: t('pauseModal.intervalLabel'),
+            Sync: t('pauseModal.syncLabel'),
+            Other: t('pauseModal.other'),
+            Combined: t('analyseModal.rallyList.pauseRowBadge'),
+          };
+          const mappedType =
+            typeMap[params.type as PauseEventType] ?? String(params.type);
+          params = { ...params, type: mappedType };
+        }
       }
       showFeedback(t(matchState.lastEvent.key, params));
     } else if (matchState.lastEndsSwitchMessage) {
@@ -202,9 +229,12 @@ export const BadmintonCourt: React.FC<BadmintonCourtProps> = ({
   }, [
     matchState.lastEvent,
     matchState.lastEndsSwitchMessage,
+    matchState.pauseEvents,
+    matchState.config.players,
     matchState.rallies.length,
     showFeedback,
     t,
+    tList,
   ]);
 
   const cancelAllGestures = useCallback(() => {

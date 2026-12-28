@@ -11,6 +11,7 @@ import {
   MatchState,
   MatchTermination,
   PauseEvent,
+  PauseEventMeta,
   PauseEventType,
   PauseReason,
   RallyOutcome,
@@ -122,6 +123,7 @@ type CompactPauseTuple = [
   number, // 11: scoreAtEvent.B
   number, // 12: dt from config.createdAt
   number, // 13: durationMs (-1 if undefined)
+  PauseEventMeta?, // 14: optional language-neutral event metadata
 ];
 
 type CompactSnapshotTuple = [
@@ -319,22 +321,28 @@ function encodeMatchCompact(state: MatchState): CompactWirePayloadV2 {
     return tuple;
   });
 
-  const pauseEvents: CompactPauseTuple[] = state.pauseEvents.map((pe) => [
-    pe.id,
-    pe.type,
-    pe.reasons ?? null,
-    pe.detail,
-    pe.note ?? null,
-    pe.changeOfEnds ? 1 : 0,
-    getPlayerIdx(pe.playerId),
-    pe.playerId ? null : (pe.playerName ?? null),
-    pe.gameNumber,
-    pe.afterRallyNumber ?? -1,
-    pe.scoreAtEvent.A,
-    pe.scoreAtEvent.B,
-    pe.timestamp - baseTime,
-    pe.durationMs ?? -1,
-  ]);
+  const pauseEvents: CompactPauseTuple[] = state.pauseEvents.map((pe) => {
+    const tuple: CompactPauseTuple = [
+      pe.id,
+      pe.type,
+      pe.reasons ?? null,
+      pe.detail,
+      pe.note ?? null,
+      pe.changeOfEnds ? 1 : 0,
+      getPlayerIdx(pe.playerId),
+      pe.playerId ? null : (pe.playerName ?? null),
+      pe.gameNumber,
+      pe.afterRallyNumber ?? -1,
+      pe.scoreAtEvent.A,
+      pe.scoreAtEvent.B,
+      pe.timestamp - baseTime,
+      pe.durationMs ?? -1,
+    ];
+    if (pe.meta) {
+      tuple[14] = pe.meta;
+    }
+    return tuple;
+  });
 
   const snapTuple = compactSnapshot(state, playerIndexMap);
   const s: CompactWirePayloadV2['s'] = [
@@ -469,6 +477,7 @@ function expandWireV2ToMatchState(wire: CompactWirePayloadV2): MatchState {
       type: pt[1],
       reasons: pt[2] ?? undefined,
       detail: pt[3],
+      meta: pt[14] ?? undefined,
       note: pt[4] ?? undefined,
       changeOfEnds: pt[5] === 1 ? true : undefined,
       playerId: player?.id,

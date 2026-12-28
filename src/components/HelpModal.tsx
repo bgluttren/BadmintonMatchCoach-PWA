@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Globe,
   Hand,
   HelpCircle,
   QrCode,
@@ -21,10 +22,17 @@ const APP_SHARE_URL = 'https://luttren.nu/BGL/Badminton';
 interface HelpModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenLanguage?: () => void;
+  isLanguageOpen?: boolean;
 }
 
-export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
-  const { t, tList } = useI18n();
+export const HelpModal: React.FC<HelpModalProps> = ({
+  isOpen,
+  onClose,
+  onOpenLanguage,
+  isLanguageOpen = false,
+}) => {
+  const { t, tList, lang } = useI18n();
   const [replayCounts, setReplayCounts] = useState<
     Record<HelpGestureKind, number>
   >({
@@ -46,7 +54,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isLanguageOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -56,7 +64,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen, isLanguageOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -107,7 +115,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onPointerDown={(e) => {
         e.stopPropagation();
         if (e.target === e.currentTarget) {
@@ -137,14 +145,27 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
               </h2>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 transition-colors hover:bg-emerald-900"
-            aria-label={t('common.close')}
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenLanguage && (
+              <button
+                type="button"
+                onClick={onOpenLanguage}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-800/80 bg-[#061814] px-3 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-500 hover:bg-emerald-950"
+                aria-label={t('languageModal.buttonLabel')}
+              >
+                <Globe className="h-4 w-4 text-emerald-400" />
+                <span className="font-mono uppercase">{lang}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 transition-colors hover:bg-emerald-900"
+              aria-label={t('common.close')}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Body */}
@@ -152,6 +173,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
           <p className="text-xs leading-relaxed text-emerald-100/75 sm:text-sm">
             {t('helpModal.subtitle')}
           </p>
+
+
 
           {/* 1. Before the Match */}
           <section className="rounded-2xl border border-emerald-900/70 bg-[#061814] p-4 space-y-2.5">
@@ -312,7 +335,10 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
           </p>
 
           {/* Copyright & Contact */}
-          <div className="border-t border-emerald-900/60 pt-3 text-center text-[11px] leading-relaxed text-emerald-200/70">
+          <div className="border-t border-emerald-900/60 pt-3 text-center text-[11px] leading-relaxed text-emerald-200/70 space-y-1.5">
+            <p className="text-emerald-200/60 text-[10px] leading-tight">
+              {t('helpModal.disclaimer')}
+            </p>
             <div>{t('helpModal.copyright')}</div>
             <a
               href="mailto:bo-goran@luttren.nu"

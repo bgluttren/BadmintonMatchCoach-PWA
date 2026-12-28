@@ -11,6 +11,18 @@
       "name": "Swedish",
       "nativeName": "Svenska",
       "url": "/locales/sv.json"
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "nativeName": "Deutsch",
+      "url": "/locales/de.json"
+    },
+    {
+      "code": "fr",
+      "name": "French",
+      "nativeName": "Français",
+      "url": "/locales/fr.json"
     }
   ]
 }

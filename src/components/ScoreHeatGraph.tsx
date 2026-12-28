@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Eye, Flame, TrendingUp } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { MatchState, RallyRecord, Side } from '../types/match';
+import { LONG_RALLY_MIN_SHOTS } from './RallyLengthCard';
 
 interface ScoreHeatGraphProps {
   matchState: MatchState;
@@ -731,6 +732,9 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                 const cyB = getYForScore(pt.scoreB);
                 const isInspected = activeInspectIndex === pt.index;
 
+                const isLongRally =
+                  pt.rally.shots.length >= LONG_RALLY_MIN_SHOTS;
+
                 return (
                   <g key={`pt_${pt.rally.id}`} pointerEvents="none">
                     {isInspected ? (
@@ -753,14 +757,27 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                         />
                       </>
                     ) : (
-                      <circle
-                        cx={cx}
-                        cy={pt.wonByA ? cyA : cyB}
-                        r={count > 45 ? 2.1 : 2.8}
-                        fill={pt.wonByA ? '#34D399' : '#FBBF24'}
-                        stroke="#061814"
-                        strokeWidth={1}
-                      />
+                      <>
+                        {isLongRally && (
+                          <circle
+                            cx={cx}
+                            cy={pt.wonByA ? cyA : cyB}
+                            r={count > 45 ? 4.4 : 5.2}
+                            fill="none"
+                            stroke="#38BDF8"
+                            strokeWidth={1.5}
+                            opacity={0.9}
+                          />
+                        )}
+                        <circle
+                          cx={cx}
+                          cy={pt.wonByA ? cyA : cyB}
+                          r={count > 45 ? 2.1 : 2.8}
+                          fill={pt.wonByA ? '#34D399' : '#FBBF24'}
+                          stroke="#061814"
+                          strokeWidth={1}
+                        />
+                      </>
                     )}
                   </g>
                 );
@@ -930,7 +947,21 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
                         </span>
                       )}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {inspectedPoint.rally.shots.length > 0 && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                          inspectedPoint.rally.shots.length >=
+                          LONG_RALLY_MIN_SHOTS
+                            ? 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/40'
+                            : 'border border-emerald-800/70 bg-emerald-950 text-emerald-100/80'
+                        }`}
+                      >
+                        {t('analyseModal.rallyLength.longRallyBadge', {
+                          count: inspectedPoint.rally.shots.length,
+                        })}
+                      </span>
+                    )}
                     {inspectedPoint.isLeadChange && (
                       <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-white">
                         {t('analyseModal.heatGraph.legendLeadChange')}
@@ -998,6 +1029,10 @@ export const ScoreHeatGraph: React.FC<ScoreHeatGraphProps> = ({
               <span className="flex items-center gap-1.5">
                 <span className="inline-block h-3 w-0.5 border-l border-dashed border-sky-400" />
                 {t('analyseModal.heatGraph.legendSetChange')}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-sky-400" />
+                {t('analyseModal.rallyLength.longRange')}
               </span>
             </div>
           </div>

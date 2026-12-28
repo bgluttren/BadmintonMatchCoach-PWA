@@ -30,32 +30,26 @@ import { isFullscreenSupported } from '../utils/fullscreen';
 import {
   MatchState,
   MatchTerminationReason,
+  PauseEventMeta,
   PauseEventType,
   PauseReason,
   Player,
   Side,
+  UmpireRulingId,
 } from '../types/match';
 import {
   getActiveServiceInfo,
   getMatchCategoryDisplay,
 } from '../utils/bwfEngine';
+import { formatPauseEventMetaEnglish } from '../utils/pauseEventText';
 import {
   exportMatchAsJSON,
   PauseDraftState,
   PauseSubView,
 } from '../utils/storage';
 import { HelpModal } from './HelpModal';
+import { LanguageModal } from './LanguageModal';
 import { requestShareMatch } from '../utils/shareMatch';
-
-type UmpireRulingId =
-  | 'serviceFault'
-  | 'lineOverrule'
-  | 'yellowCard'
-  | 'redCard'
-  | 'blackCard'
-  | 'medical'
-  | 'walkover'
-  | 'general';
 
 interface UmpireRulingDef {
   id: UmpireRulingId;
@@ -105,6 +99,7 @@ interface PauseMenuModalProps {
     durationMs?: number,
     options?: {
       reasons?: PauseReason[];
+      meta?: PauseEventMeta;
       note?: string;
       toastTypeLabel?: string;
       incrementShuttle?: boolean;
@@ -171,6 +166,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isLangOpen, setIsLangOpen] = useState(false);
   const [selectedUmpireRuling, setSelectedUmpireRuling] =
     useState<UmpireRulingDef | null>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
@@ -191,6 +187,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       hasVibratedOvertimeRef.current = false;
       setSelectedUmpireRuling(null);
       setIsHelpOpen(false);
+      setIsLangOpen(false);
       return;
     }
     hasVibratedOvertimeRef.current = false;
@@ -231,7 +228,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   }, [onClose, selectedUmpireRuling, setSubView, subView]);
 
   useEffect(() => {
-    if (!isOpen || isHelpOpen) return;
+    if (!isOpen || isHelpOpen || isLangOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -240,7 +237,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSwipeBackAction, isHelpOpen, isOpen]);
+  }, [handleSwipeBackAction, isHelpOpen, isLangOpen, isOpen]);
 
   const updateDraft = (patch: Partial<PauseDraftState>) => {
     onDraftChange({
@@ -310,10 +307,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const getLocalizedReasonLabel = (reason: PauseReason): string => {
-    return t(`analyseModal.rallyList.pauseReasons.${reason}`);
-  };
-
   const buildSelectedReasons = (extra?: PauseReason): PauseReason[] => {
     const reasons: PauseReason[] = [];
     if (extra) reasons.push(extra);
@@ -337,43 +330,63 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     const type: PauseEventType =
       reasons.length > 1 ? 'Combined' : reasons[0];
     const trimmedNote = otherNote.trim();
-    const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
     const didChangeEnds = selectedInterval && intervalChangeOfEnds;
-    const baseDetail =
-      reasons.length === 1 && reasons[0] === 'Interval'
-        ? intervalKind === 'between_games'
-          ? t('pauseModal.betweenGameIntervalLogDetail', {
-              game: intervalGameNumber ?? Math.max(1, matchState.currentGame - 1),
-              nextGame: intervalNextGameNumber ?? matchState.currentGame,
-              seconds: pauseSeconds,
-            })
-          : t('pauseModal.midGameIntervalLogDetail', {
-              points:
-                intervalPoints ??
-                Math.ceil(matchState.config.rules.pointsPerGame / 2),
-              seconds: pauseSeconds,
-            })
-        : reasons.length === 1 && reasons[0] === 'Other'
-          ? trimmedNote || t('pauseModal.otherLogDetail', { seconds: pauseSeconds })
-          : reasons.length === 1 && reasons[0] === 'Shuttle Change'
-            ? t('pauseModal.shuttleLogDetail', {
-                count: matchState.shuttlesUsed + 1,
-              })
-            : reasons.length === 1 && reasons[0] === 'Cleaning'
-              ? t('pauseModal.cleaningLogDetail', { seconds: pauseSeconds })
-              : t('pauseModal.combinedLogDetail', {
-                  reasons: reasonLabels,
-                  seconds: pauseSeconds,
-                });
-    const detail = didChangeEnds
-      ? `${baseDetail} · ${t('analyseModal.rallyList.endsSwitchBadge')}`
-      : baseDetail;
+
+    let meta: PauseEventMeta;
+    if (reasons.length === 1 && reasons[0] === 'Interval') {
+      meta = {
+        kind: 'interval',
+        intervalKind:
+          intervalKind === 'between_games' ? 'between_games' : 'mid_game',
+        gameNumber:
+          intervalGameNumber ??
+          (intervalKind === 'between_games'
+            ? Math.max(1, matchState.currentGame - 1)
+            : matchState.currentGame),
+        nextGameNumber:
+          intervalKind === 'between_games'
+            ? (intervalNextGameNumber ?? matchState.currentGame)
+            : undefined,
+        points:
+          intervalKind === 'between_games'
+            ? undefined
+            : (intervalPoints ??
+              Math.ceil(matchState.config.rules.pointsPerGame / 2)),
+        seconds: pauseSeconds,
+        changeOfEnds: didChangeEnds || undefined,
+      };
+    } else if (reasons.length === 1 && reasons[0] === 'Other') {
+      meta = {
+        kind: 'other',
+        seconds: pauseSeconds,
+      };
+    } else if (reasons.length === 1 && reasons[0] === 'Shuttle Change') {
+      meta = {
+        kind: 'shuttle',
+        shuttleNumber: matchState.shuttlesUsed + 1,
+      };
+    } else if (reasons.length === 1 && reasons[0] === 'Cleaning') {
+      meta = {
+        kind: 'cleaning',
+        seconds: pauseSeconds,
+      };
+    } else {
+      meta = {
+        kind: 'combined',
+        reasons,
+        seconds: pauseSeconds,
+        changeOfEnds: didChangeEnds || undefined,
+      };
+    }
+
+    const detail = formatPauseEventMetaEnglish(meta, {
+      note: trimmedNote || undefined,
+    });
 
     onLogPauseEvent(type, detail, pauseDurationMs, {
       reasons,
+      meta,
       note: trimmedNote || undefined,
-      toastTypeLabel:
-        reasons.length > 1 ? reasonLabels : getLocalizedReasonLabel(reasons[0]),
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
       changeOfEnds: didChangeEnds,
@@ -382,8 +395,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
 
   const handleSpecialSubViewLog = (
     primaryReason: 'Umpire Call' | 'Video Call',
-    primaryDetail: string,
     extra?: {
+      rulingId?: UmpireRulingId;
+      videoVerdictIndex?: number;
+      videoSeconds?: number;
       player?: Player;
       awardsFaultPoint?: boolean;
       endsMatchReason?: MatchTerminationReason;
@@ -393,22 +408,56 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     const type: PauseEventType =
       reasons.length > 1 ? 'Combined' : primaryReason;
     const trimmedNote = otherNote.trim();
-    const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
     const didChangeEnds = selectedInterval && intervalChangeOfEnds;
+    const hasFaultPenalty = Boolean(extra?.awardsFaultPoint && extra.player);
 
-    onLogPauseEvent(type, primaryDetail, pauseDurationMs, {
-      reasons,
+    let meta: PauseEventMeta;
+    if (reasons.length > 1) {
+      meta = {
+        kind: 'combined',
+        reasons,
+        seconds: extra?.videoSeconds ?? pauseSeconds,
+        changeOfEnds: didChangeEnds || undefined,
+        rulingId: extra?.rulingId,
+        videoVerdictIndex: extra?.videoVerdictIndex,
+        playerId: extra?.player?.id,
+        playerName: extra?.player?.name,
+        faultPenalty: hasFaultPenalty || undefined,
+      };
+    } else if (primaryReason === 'Umpire Call') {
+      meta = {
+        kind: 'umpire',
+        rulingId: extra?.rulingId ?? 'general',
+        playerId: extra?.player?.id,
+        playerName: extra?.player?.name,
+        faultPenalty: hasFaultPenalty || undefined,
+        changeOfEnds: didChangeEnds || undefined,
+      };
+    } else {
+      meta = {
+        kind: 'video',
+        verdictIndex: extra?.videoVerdictIndex ?? 0,
+        seconds: extra?.videoSeconds ?? videoSeconds,
+        changeOfEnds: didChangeEnds || undefined,
+      };
+    }
+
+    const detail = formatPauseEventMetaEnglish(meta, {
       note: trimmedNote || undefined,
-      toastTypeLabel:
-        reasons.length > 1
-          ? reasonLabels
-          : getLocalizedReasonLabel(primaryReason),
+      fallbackPlayerId: extra?.player?.id,
+      fallbackPlayerName: extra?.player?.name,
+    });
+
+    onLogPauseEvent(type, detail, pauseDurationMs, {
+      reasons,
+      meta,
+      note: trimmedNote || undefined,
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
       changeOfEnds: didChangeEnds,
       playerId: extra?.player?.id,
       playerName: extra?.player?.name,
-      faultPenalty: Boolean(extra?.awardsFaultPoint && extra.player),
+      faultPenalty: hasFaultPenalty,
       terminateMatch:
         extra?.endsMatchReason && extra.player
           ? {
@@ -982,7 +1031,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                         if (ruling.requiresPlayer) {
                           setSelectedUmpireRuling(ruling);
                         } else {
-                          handleSpecialSubViewLog('Umpire Call', label);
+                          handleSpecialSubViewLog('Umpire Call', {
+                            rulingId: ruling.id,
+                          });
                         }
                       }}
                       className={`flex min-h-[42px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3.5 py-2 text-left text-xs font-semibold text-white transition-colors sm:text-sm ${
@@ -1095,23 +1146,14 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                                 key={player.id}
                                 type="button"
                                 onClick={() => {
-                                  const rulingLabel = getRulingLabel(
-                                    selectedUmpireRuling.id
-                                  );
-                                  handleSpecialSubViewLog(
-                                    'Umpire Call',
-                                    t('pauseModal.rulingForPlayerDetail', {
-                                      ruling: rulingLabel,
-                                      player: player.name,
-                                    }),
-                                    {
-                                      player,
-                                      awardsFaultPoint:
-                                        selectedUmpireRuling.awardsFaultPoint,
-                                      endsMatchReason:
-                                        selectedUmpireRuling.endsMatchReason,
-                                    }
-                                  );
+                                  handleSpecialSubViewLog('Umpire Call', {
+                                    rulingId: selectedUmpireRuling.id,
+                                    player,
+                                    awardsFaultPoint:
+                                      selectedUmpireRuling.awardsFaultPoint,
+                                    endsMatchReason:
+                                      selectedUmpireRuling.endsMatchReason,
+                                  });
                                 }}
                                 className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3 py-2 text-left transition-colors ${
                                   isServer
@@ -1181,19 +1223,22 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const meta: PauseEventMeta = {
+                      kind: 'cleaning',
+                      seconds: cleaningSeconds || pauseSeconds,
+                    };
                     onLogPauseEvent(
                       'Cleaning',
-                      t('pauseModal.cleaningLogDetail', {
-                        seconds: cleaningSeconds || pauseSeconds,
-                      }),
+                      formatPauseEventMetaEnglish(meta),
                       (cleaningSeconds || pauseSeconds) * 1000,
                       {
                         reasons: ['Cleaning'],
+                        meta,
                         closePauseMenu: true,
                       }
-                    )
-                  }
+                    );
+                  }}
                   className="min-h-[44px] rounded-xl bg-emerald-500 text-sm font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   {t('pauseModal.logAndResume')}
@@ -1221,20 +1266,23 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const meta: PauseEventMeta = {
+                      kind: 'shuttle',
+                      shuttleNumber: matchState.shuttlesUsed + 1,
+                    };
                     onLogPauseEvent(
                       'Shuttle Change',
-                      t('pauseModal.shuttleLogDetail', {
-                        count: matchState.shuttlesUsed + 1,
-                      }),
+                      formatPauseEventMetaEnglish(meta),
                       pauseDurationMs,
                       {
                         reasons: ['Shuttle Change'],
+                        meta,
                         incrementShuttle: true,
                         closePauseMenu: true,
                       }
-                    )
-                  }
+                    );
+                  }}
                   className="min-h-[44px] rounded-xl bg-emerald-500 text-sm font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   {t('pauseModal.plusOneShuttle')}
@@ -1253,18 +1301,15 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 {t('pauseModal.videoPrompt')}
               </p>
               <div className="grid grid-cols-1 gap-2">
-                {videoVerdicts.map((verdict) => (
+                {videoVerdicts.map((verdict, verdictIndex) => (
                   <button
-                    key={verdict}
+                    key={verdictIndex}
                     type="button"
                     onClick={() =>
-                      handleSpecialSubViewLog(
-                        'Video Call',
-                        t('pauseModal.videoLogDetail', {
-                          verdict,
-                          seconds: videoSeconds,
-                        })
-                      )
+                      handleSpecialSubViewLog('Video Call', {
+                        videoVerdictIndex: verdictIndex,
+                        videoSeconds,
+                      })
                     }
                     className="min-h-[44px] rounded-xl border border-emerald-800/70 bg-[#061814] px-4 text-sm font-semibold text-white hover:border-purple-400/70"
                   >
@@ -1332,7 +1377,13 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
       </div>
-      <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+      <HelpModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        onOpenLanguage={() => setIsLangOpen(true)}
+        isLanguageOpen={isLangOpen}
+      />
+      <LanguageModal isOpen={isLangOpen} onClose={() => setIsLangOpen(false)} />
     </div>
   );
 };

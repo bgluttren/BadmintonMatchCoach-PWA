@@ -10,6 +10,7 @@ import {
   MatchSnapshot,
   MatchState,
   PauseEvent,
+  PauseSyncMeta,
   PendingInterval,
   Player,
   RallyOutcome,
@@ -19,6 +20,7 @@ import {
   ShotType,
   Side,
 } from '../types/match';
+import { formatPauseEventMetaEnglish } from './pauseEventText';
 
 export interface DisciplineInfo {
   code: MatchDiscipline;
@@ -1067,6 +1069,7 @@ export interface ManualSyncParams {
   teamABoxes: { right: string; left: string };
   teamBBoxes: { right: string; left: string };
   detailSummary: string;
+  syncMeta?: PauseSyncMeta;
   note?: string;
   toastTypeLabel?: string;
 }
@@ -1143,13 +1146,20 @@ export function applyManualMatchSync(
 
   const afterRallyNumber =
     state.rallies[state.rallies.length - 1]?.rallyNumber ?? 0;
-  const toastType = params.toastTypeLabel ?? 'Sync';
   const sidesSwapped = params.sideMapping.left !== state.sideMapping.left;
+  const syncEventId = `sync_${Date.now()}`;
+  const syncMetaObj = params.syncMeta
+    ? ({ kind: 'sync', sync: params.syncMeta } as const)
+    : undefined;
+  const canonicalDetail = syncMetaObj
+    ? formatPauseEventMetaEnglish(syncMetaObj)
+    : params.detailSummary;
   const syncEvent: PauseEvent = {
-    id: `sync_${Date.now()}`,
+    id: syncEventId,
     type: 'Sync',
     reasons: ['Sync'],
-    detail: params.detailSummary,
+    detail: canonicalDetail,
+    meta: syncMetaObj,
     note: params.note?.trim() || undefined,
     changeOfEnds: sidesSwapped || undefined,
     gameNumber: clampedGame,
@@ -1179,10 +1189,10 @@ export function applyManualMatchSync(
     matchWinner,
     pendingInterval: null,
     pauseEvents: [...state.pauseEvents, syncEvent],
-    lastEndsSwitchMessage: `${toastType}: ${params.detailSummary}`,
+    lastEndsSwitchMessage: `Sync: ${canonicalDetail}`,
     lastEvent: {
       key: 'engineEvents.pauseEventToast',
-      params: { type: toastType, detail: params.detailSummary },
+      params: { pauseEventId: syncEventId },
     },
   };
 }

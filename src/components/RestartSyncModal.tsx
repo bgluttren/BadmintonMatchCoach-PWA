@@ -10,8 +10,15 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import { GameScore, MatchState, ServiceBox, Side } from '../types/match';
+import {
+  GameScore,
+  MatchState,
+  PauseSyncMeta,
+  ServiceBox,
+  Side,
+} from '../types/match';
 import { getMatchCategoryDisplay, oppositeSide } from '../utils/bwfEngine';
+import { formatPauseEventMetaEnglish } from '../utils/pauseEventText';
 import { RestartSource } from '../utils/storage';
 
 interface RestartSyncModalProps {
@@ -32,6 +39,7 @@ interface RestartSyncModalProps {
     teamABoxes: { right: string; left: string };
     teamBBoxes: { right: string; left: string };
     detailSummary: string;
+    syncMeta?: PauseSyncMeta;
     note?: string;
     toastTypeLabel?: string;
   }) => void;
@@ -389,59 +397,32 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
   };
 
   const handleApply = () => {
-    const parts: string[] = [];
-    if (currentGame !== matchState.currentGame) {
-      parts.push(
-        t('restartModal.logGameTransition', {
-          fromGame: matchState.currentGame,
-          fromScoreA: matchState.scoreA,
-          fromScoreB: matchState.scoreB,
-          toGame: currentGame,
-          toScoreA: scoreA,
-          toScoreB: scoreB,
-        })
-      );
-    } else if (
-      scoreA !== matchState.scoreA ||
-      scoreB !== matchState.scoreB
-    ) {
-      parts.push(
-        t('restartModal.logScoreTransition', {
-          game: currentGame,
-          fromScoreA: matchState.scoreA,
-          fromScoreB: matchState.scoreB,
-          toScoreA: scoreA,
-          toScoreB: scoreB,
-        })
-      );
-    } else {
-      parts.push(
-        t('restartModal.logScorePart', {
-          game: currentGame,
-          scoreA,
-          scoreB,
-        })
-      );
-    }
-
-    if (sideMapping.left !== matchState.sideMapping.left) {
-      parts.push(t('restartModal.logSidesSwapped'));
-    }
-
-    const serverName = playerById.get(activeServerId)?.name;
-    if (serverName) {
-      parts.push(t('restartModal.logServerPart', { player: serverName }));
-    }
-
+    const serverPlayer = playerById.get(activeServerId);
+    const sidesSwapped = sideMapping.left !== matchState.sideMapping.left;
     const receivingBoxesChanged =
       isDoubles &&
       ((receivingSide === 'A' &&
         teamABoxes.right !== matchState.teamABoxes.right) ||
         (receivingSide === 'B' &&
           teamBBoxes.right !== matchState.teamBBoxes.right));
-    if (receivingBoxesChanged) {
-      parts.push(t('restartModal.logReceiversSwapped'));
-    }
+
+    const syncMeta: PauseSyncMeta = {
+      fromGame: matchState.currentGame,
+      toGame: currentGame,
+      fromScoreA: matchState.scoreA,
+      fromScoreB: matchState.scoreB,
+      toScoreA: scoreA,
+      toScoreB: scoreB,
+      sidesSwapped: sidesSwapped || undefined,
+      receiversSwapped: receivingBoxesChanged || undefined,
+      serverPlayerId: serverPlayer?.id,
+      serverPlayerName: serverPlayer?.name,
+    };
+
+    const detailSummary = formatPauseEventMetaEnglish({
+      kind: 'sync',
+      sync: syncMeta,
+    });
 
     onApplySync({
       currentGame,
@@ -452,9 +433,9 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
       servingSide,
       teamABoxes,
       teamBBoxes,
-      detailSummary: parts.join(' · '),
+      detailSummary,
+      syncMeta,
       note: note.trim() || undefined,
-      toastTypeLabel: t('analyseModal.rallyList.pauseReasons.Sync'),
     });
   };
 

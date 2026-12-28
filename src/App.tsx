@@ -28,13 +28,20 @@ import {
   MatchConfig,
   MatchState,
   MatchTerminationReason,
+  PauseEventMeta,
   PauseEventType,
   PauseReason,
+  PauseSyncMeta,
   RallyOutcome,
   ShotRecord,
   ShotType,
   Side,
 } from './types/match';
+import {
+  formatPauseEventMetaEnglish,
+  formatPauseEventTypeLabelEnglish,
+  withFaultPenaltyMeta,
+} from './utils/pauseEventText';
 import {
   applyManualMatchSync,
   applyRallyOutcome,
@@ -424,6 +431,7 @@ export default function App() {
       teamABoxes: { right: string; left: string };
       teamBBoxes: { right: string; left: string };
       detailSummary: string;
+      syncMeta?: PauseSyncMeta;
       note?: string;
       toastTypeLabel?: string;
     }) => {
@@ -823,6 +831,7 @@ export default function App() {
       durationMs?: number,
       options?: {
         reasons?: PauseReason[];
+        meta?: PauseEventMeta;
         note?: string;
         toastTypeLabel?: string;
         incrementShuttle?: boolean;
@@ -847,7 +856,6 @@ export default function App() {
         const nextShuttlesUsed = options?.incrementShuttle
           ? prev.matchState.shuttlesUsed + 1
           : prev.matchState.shuttlesUsed;
-        const toastType = options?.toastTypeLabel ?? type;
         const pauseId = `pause_${Date.now()}`;
         const term = options?.terminateMatch;
 
@@ -856,6 +864,7 @@ export default function App() {
         let triggeredInterval: MatchState['pendingInterval'] = null;
         let faultPenaltyApplied = false;
         let faultEndsSwitched = false;
+        let nextMeta = options?.meta;
         let detailWithPenalty = detail;
 
         if (!term && options?.faultPenalty && options.playerId) {
@@ -883,7 +892,14 @@ export default function App() {
               ? { ...penalizedMatch, pendingInterval: null }
               : penalizedMatch;
             faultPenaltyApplied = true;
-            detailWithPenalty = `${detail} (+1 pt)`;
+            nextMeta = withFaultPenaltyMeta(nextMeta);
+            detailWithPenalty = nextMeta
+              ? formatPauseEventMetaEnglish(nextMeta, {
+                  note: options?.note,
+                  fallbackPlayerId: options?.playerId,
+                  fallbackPlayerName: options?.playerName,
+                })
+              : `${detail} (+1 pt)`;
           }
         }
 
@@ -894,6 +910,18 @@ export default function App() {
           : baseMatch.matchWinner;
         const didChangeEnds =
           Boolean(options?.changeOfEnds) || faultEndsSwitched;
+        if (
+          faultEndsSwitched &&
+          nextMeta &&
+          (nextMeta.kind === 'umpire' || nextMeta.kind === 'combined')
+        ) {
+          nextMeta = { ...nextMeta, changeOfEnds: true };
+          detailWithPenalty = formatPauseEventMetaEnglish(nextMeta, {
+            note: options?.note,
+            fallbackPlayerId: options?.playerId,
+            fallbackPlayerName: options?.playerName,
+          });
+        }
 
         const nextModal = triggeredInterval
           ? 'pause'
@@ -921,6 +949,28 @@ export default function App() {
             ? null
             : prev.pauseDraft;
 
+        const newPauseEvent = {
+          id: pauseId,
+          type,
+          reasons: options?.reasons,
+          detail: detailWithPenalty,
+          meta: nextMeta,
+          note: options?.note,
+          changeOfEnds: didChangeEnds || undefined,
+          playerId: options?.playerId,
+          playerName: options?.playerName,
+          gameNumber: baseMatch.currentGame,
+          afterRallyNumber,
+          scoreAtEvent: {
+            A: baseMatch.scoreA,
+            B: baseMatch.scoreB,
+          },
+          timestamp: Date.now(),
+          durationMs,
+        };
+        const englishToastType =
+          formatPauseEventTypeLabelEnglish(newPauseEvent);
+
         return {
           ...prev,
           activeModal: nextModal,
@@ -945,31 +995,11 @@ export default function App() {
                   previousMatchWinner: prev.matchState.matchWinner,
                 }
               : baseMatch.termination,
-            pauseEvents: [
-              ...baseMatch.pauseEvents,
-              {
-                id: pauseId,
-                type,
-                reasons: options?.reasons,
-                detail: detailWithPenalty,
-                note: options?.note,
-                changeOfEnds: didChangeEnds || undefined,
-                playerId: options?.playerId,
-                playerName: options?.playerName,
-                gameNumber: baseMatch.currentGame,
-                afterRallyNumber,
-                scoreAtEvent: {
-                  A: baseMatch.scoreA,
-                  B: baseMatch.scoreB,
-                },
-                timestamp: Date.now(),
-                durationMs,
-              },
-            ],
-            lastEndsSwitchMessage: `${toastType}: ${detailWithPenalty}`,
+            pauseEvents: [...baseMatch.pauseEvents, newPauseEvent],
+            lastEndsSwitchMessage: `${englishToastType}: ${detailWithPenalty}`,
             lastEvent: {
               key: 'engineEvents.pauseEventToast',
-              params: { type: toastType, detail: detailWithPenalty },
+              params: { pauseEventId: pauseId },
             },
           },
         };
@@ -1077,6 +1107,8 @@ export default function App() {
           <MatchSetup
             existingActiveMatch={matchState}
             archivedMatches={archivedMatches}
+            isSplashVisible={showSplash}
+            suppressAutoHelp={Boolean(incomingShared)}
             onStartMatch={handleStartMatch}
             onResumeMatch={handleResumeMatch}
             onOpenRestartSync={handleOpenRestartFromSetup}

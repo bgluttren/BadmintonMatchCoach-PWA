@@ -36,8 +36,10 @@ import {
   VIEWBOX_X,
   VIEWBOX_Y,
 } from '../utils/bwfEngine';
+import { formatPauseEventDescription } from '../utils/pauseEventText';
 import { requestShareMatch } from '../utils/shareMatch';
 import { exportMatchAsJSON } from '../utils/storage';
+import { RallyLengthCard } from './RallyLengthCard';
 import { RallyPreviewModal } from './RallyPreviewModal';
 import { ScoreHeatGraph } from './ScoreHeatGraph';
 
@@ -63,8 +65,28 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
   matchState,
   onClose,
 }) => {
-  const { t } = useI18n();
-  const [filterHitter, setFilterHitter] = useState<string>('ALL');
+  const { t, tList } = useI18n();
+  const playersById = useMemo(
+    () => new Map(matchState.config.players.map((p) => [p.id, p])),
+    [matchState.config.players]
+  );
+  const [filterHitter, setFilterHitter] = useState<string>(() =>
+    matchState.config.players[0]
+      ? `PLAYER:${matchState.config.players[0].id}`
+      : 'SIDE:A'
+  );
+  const validPlayerIds = useMemo(
+    () => new Set(matchState.config.players.map((p) => p.id)),
+    [matchState.config.players]
+  );
+  const defaultHitterFilter = matchState.config.players[0]
+    ? `PLAYER:${matchState.config.players[0].id}`
+    : 'SIDE:A';
+  const effectiveFilterHitter =
+    filterHitter.startsWith('PLAYER:') &&
+    validPlayerIds.has(filterHitter.slice('PLAYER:'.length))
+      ? filterHitter
+      : defaultHitterFilter;
   const [mapGameFilter, setMapGameFilter] = useState<'ALL' | number>('ALL');
   const [shotModifierFilter, setShotModifierFilter] = useState<
     'ALL' | 'STANDARD' | 'BACKHAND' | 'DECEPTION'
@@ -117,12 +139,11 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     };
 
     const matchesHitter = (r: RallyRecord): boolean => {
-      if (filterHitter === 'ALL') return true;
       const finisher = getRallyFinisher(r);
-      if (filterHitter === 'SIDE:A') return finisher.side === 'A';
-      if (filterHitter === 'SIDE:B') return finisher.side === 'B';
-      if (filterHitter.startsWith('PLAYER:')) {
-        const targetId = filterHitter.slice('PLAYER:'.length);
+      if (effectiveFilterHitter === 'SIDE:A') return finisher.side === 'A';
+      if (effectiveFilterHitter === 'SIDE:B') return finisher.side === 'B';
+      if (effectiveFilterHitter.startsWith('PLAYER:')) {
+        const targetId = effectiveFilterHitter.slice('PLAYER:'.length);
         if (finisher.playerId) return finisher.playerId === targetId;
         const targetPlayer = matchState.config.players.find(
           (pl) => pl.id === targetId
@@ -265,7 +286,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       shotTypeCounts,
       outcomeCounts,
     };
-  }, [matchState, filterHitter, effectiveMapGameFilter]);
+  }, [matchState, effectiveFilterHitter, effectiveMapGameFilter]);
 
   if (!isOpen) return null;
 
@@ -858,115 +879,41 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 )}
               </div>
 
-              {/* Filter Controls: Who Hit the Last Shot + Outcome */}
+              {/* Filter Controls: Single Player Selector */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex flex-wrap rounded-lg bg-[#061814] p-0.5 border border-emerald-900/70">
-                    <button
-                      type="button"
-                      onClick={() => setFilterHitter('ALL')}
-                      className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
-                        filterHitter === 'ALL'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-emerald-100/70 hover:text-white'
-                      }`}
-                    >
-                      {t('analyseModal.allPlayersShots')}
-                    </button>
-
-                    {matchState.config.matchClass === 'singles' ? (
-                      matchState.config.players.map((p) => {
-                        const key = `PLAYER:${p.id}`;
-                        const active = filterHitter === key;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => setFilterHitter(key)}
-                            className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
-                              active
-                                ? p.side === 'A'
-                                  ? 'bg-emerald-500 text-slate-950'
-                                  : 'bg-amber-400 text-slate-950'
-                                : 'text-emerald-100/75 hover:text-white'
-                            }`}
-                          >
-                            {p.name}
-                          </button>
-                        );
-                      })
-                    ) : (
-                      <>
+                    {matchState.config.players.map((p) => {
+                      const key = `PLAYER:${p.id}`;
+                      const active = effectiveFilterHitter === key;
+                      return (
                         <button
+                          key={p.id}
                           type="button"
-                          onClick={() => setFilterHitter('SIDE:A')}
-                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
-                            filterHitter === 'SIDE:A'
-                              ? 'bg-emerald-500 text-slate-950'
+                          onClick={() => setFilterHitter(key)}
+                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold transition-colors ${
+                            active
+                              ? p.side === 'A'
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-amber-400 text-slate-950'
                               : 'text-emerald-100/75 hover:text-white'
                           }`}
                         >
-                          {sideALabel}
+                          {p.name}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setFilterHitter('SIDE:B')}
-                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
-                            filterHitter === 'SIDE:B'
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'text-emerald-100/75 hover:text-white'
-                          }`}
-                        >
-                          {sideBLabel}
-                        </button>
-                      </>
-                    )}
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* Individual Player Selector for Doubles */}
-                {matchState.config.matchClass === 'doubles' &&
-                  matchState.config.players.length > 2 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {matchState.config.players.map((p) => {
-                        const key = `PLAYER:${p.id}`;
-                        const active = filterHitter === key;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() =>
-                              setFilterHitter(active ? 'ALL' : key)
-                            }
-                            className={`min-h-[28px] rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
-                              active
-                                ? p.side === 'A'
-                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                                  : 'border-amber-400 bg-amber-400/25 text-amber-100'
-                                : 'border-emerald-900/70 bg-[#061814] text-emerald-100/70 hover:text-white'
-                            }`}
-                          >
-                            {p.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                {filterHitter !== 'ALL' && (
-                  <div className="text-[11px] font-medium text-emerald-200/85">
-                    {t('analyseModal.shotsByPlayer', {
-                      name:
-                        filterHitter === 'SIDE:A'
-                          ? sideALabel
-                          : filterHitter === 'SIDE:B'
-                            ? sideBLabel
-                            : (playerNameById.get(
-                                filterHitter.slice('PLAYER:'.length)
-                              ) ?? ''),
-                    })}
-                  </div>
-                )}
+                <div className="text-[11px] font-medium text-emerald-200/85">
+                  {t('analyseModal.shotsByPlayer', {
+                    name:
+                      playerNameById.get(
+                        effectiveFilterHitter.slice('PLAYER:'.length)
+                      ) ?? '',
+                  })}
+                </div>
               </div>
 
               {/* SVG Mini Analysis Court (always mirrors initial setup sides) */}
@@ -979,25 +926,19 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 const rightHalfLabel =
                   rightHalfSide === 'A' ? sideALabel : sideBLabel;
 
-                const selectedPlayerObj = filterHitter.startsWith('PLAYER:')
+                const selectedPlayerObj = effectiveFilterHitter.startsWith(
+                  'PLAYER:'
+                )
                   ? matchState.config.players.find(
-                      (p) => p.id === filterHitter.slice('PLAYER:'.length)
+                      (p) =>
+                        p.id === effectiveFilterHitter.slice('PLAYER:'.length)
                     )
                   : undefined;
 
                 const selectedHitterSide: Side | null =
-                  filterHitter === 'SIDE:A'
-                    ? 'A'
-                    : filterHitter === 'SIDE:B'
-                      ? 'B'
-                      : (selectedPlayerObj?.side ?? null);
+                  selectedPlayerObj?.side ?? null;
 
-                const selectedHitterLabel =
-                  filterHitter === 'SIDE:A'
-                    ? sideALabel
-                    : filterHitter === 'SIDE:B'
-                      ? sideBLabel
-                      : (selectedPlayerObj?.name ?? '');
+                const selectedHitterLabel = selectedPlayerObj?.name ?? '';
 
                 const leftSelected =
                   selectedHitterSide === null ||
@@ -1011,12 +952,9 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 const rightColor =
                   rightHalfSide === 'A' ? '#6EE7B7' : '#FCD34D';
 
-                const activeMapSummaryBase =
-                  filterHitter === 'ALL'
-                    ? t('analyseModal.allPlayersShots')
-                    : t('analyseModal.shotsByPlayer', {
-                        name: selectedHitterLabel,
-                      });
+                const activeMapSummaryBase = t('analyseModal.shotsByPlayer', {
+                  name: selectedHitterLabel,
+                });
                 const activeMapSummary =
                   effectiveMapGameFilter === 'ALL'
                     ? activeMapSummaryBase
@@ -1362,13 +1300,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     {t('resultModal.outcomes.FAULT.label')} (
                     {stats.filteredOutcomeCounts.FAULT})
                   </span>
-                  {filterHitter === 'ALL' && (
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-                      {t('resultModal.outcomes.LET.label')} (
-                      {stats.filteredOutcomeCounts.LET})
-                    </span>
-                  )}
                 </div>
                 <span className="text-[11px] font-medium text-emerald-100/65">
                   {t('analyseModal.originToLandingLegend')}
@@ -1515,12 +1446,21 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                           isSubRow ? 'text-[11px]' : 'text-[11px] sm:text-xs'
                         }`}
                       >
-                        <span className={countColor}>{count}</span>
+                        <span className={countColor}>
+                          {count > 0 ? count : ''}
+                        </span>
                         <span className="w-[3.35rem] sm:w-[3.95rem] shrink-0 text-right text-[10px] text-emerald-100/65">
-                          {count > 0 ? (
+                          {won > 0 || err > 0 ? (
                             <>
-                              (<span className="text-emerald-300">{won}✓</span>/
-                              <span className="text-rose-300">{err}✗</span>)
+                              (
+                              {won > 0 && (
+                                <span className="text-emerald-300">{won}✓</span>
+                              )}
+                              {won > 0 && err > 0 && '/'}
+                              {err > 0 && (
+                                <span className="text-rose-300">{err}✗</span>
+                              )}
+                              )
                             </>
                           ) : null}
                         </span>
@@ -1543,7 +1483,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                               : 'font-semibold text-slate-200'
                           }`}
                         >
-                          {total}
+                          {total > 0 ? total : ''}
                         </span>
                       </div>
                       <div className="px-2">
@@ -1588,7 +1528,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                                   true
                                 )}
                                 <span className="border-l border-emerald-900/45 pl-1 sm:pl-1.5 text-right font-mono tabular-nums font-medium text-emerald-100/75">
-                                  {subTot}
+                                  {subTot > 0 ? subTot : ''}
                                 </span>
                               </div>
                             );
@@ -1604,6 +1544,14 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
 
           {/* Score Momentum & Heat Graph */}
           <ScoreHeatGraph
+            matchState={matchState}
+            sideALabel={sideALabel}
+            sideBLabel={sideBLabel}
+            onPreviewRally={(rally) => setPreviewRally(rally)}
+          />
+
+          {/* Points Won by Rally Length (shot count) */}
+          <RallyLengthCard
             matchState={matchState}
             sideALabel={sideALabel}
             sideBLabel={sideBLabel}
@@ -1779,20 +1727,12 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                           const { pause } = entry;
                           const isSyncEvent = pause.type === 'Sync';
                           const reasons = getPauseReasonsList(pause);
-                          const primaryDetail =
-                            isSyncEvent ||
-                            pause.type === 'Interval' ||
-                            reasons.includes('Interval') ||
-                            pause.type === 'Umpire Call' ||
-                            pause.type === 'Video Call'
-                              ? pause.detail
-                              : '';
-                          const descriptionText = [
-                            primaryDetail,
-                            pause.note?.trim() || '',
-                          ]
-                            .filter(Boolean)
-                            .join(' — ') || pause.detail;
+                          const descriptionText = formatPauseEventDescription(
+                            pause,
+                            t,
+                            tList,
+                            playersById
+                          );
 
                           return (
                             <tr
@@ -2033,20 +1973,12 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                       const { pause } = entry;
                       const isSyncEvent = pause.type === 'Sync';
                       const reasons = getPauseReasonsList(pause);
-                      const primaryDetail =
-                        isSyncEvent ||
-                        pause.type === 'Interval' ||
-                        reasons.includes('Interval') ||
-                        pause.type === 'Umpire Call' ||
-                        pause.type === 'Video Call'
-                          ? pause.detail
-                          : '';
-                      const descriptionText = [
-                        primaryDetail,
-                        pause.note?.trim() || '',
-                      ]
-                        .filter(Boolean)
-                        .join(' — ') || pause.detail;
+                      const descriptionText = formatPauseEventDescription(
+                        pause,
+                        t,
+                        tList,
+                        playersById
+                      );
 
                       return (
                         <div

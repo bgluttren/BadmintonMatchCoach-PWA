@@ -93,12 +93,17 @@ export async function resetImportPathToDownloads(): Promise<void> {
   await clearCustomDirectoryHandle();
 }
 
+const MATCH_FILE_ACCEPT =
+  'application/octet-stream,application/json,.bmcmatch,.BMCMatch,.bmc,.json';
+
 function pickFileViaInput(): Promise<{ file: File | null; cancelled: boolean }> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    // Omit strict accept so mobile OS file pickers (iOS Files / Android Files)
-    // never grey out .BMCMatch / .json / .bmc files in Downloads or custom folders.
+    input.multiple = false;
+    // Non-media accept types make Android and iOS skip the Photo/Video chooser
+    // and open the Files/Downloads browser directly while matching .BMCMatch/.bmc/.json.
+    input.accept = MATCH_FILE_ACCEPT;
     input.style.position = 'fixed';
     input.style.left = '-9999px';
     input.style.opacity = '0';
