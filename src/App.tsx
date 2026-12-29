@@ -15,33 +15,20 @@ import {
   createInitialResultDraft,
   ResultMenuModal,
 } from './components/ResultMenuModal';
-import {
-  IncomingSharedMatchModal,
-  IncomingSharedState,
-} from './components/IncomingSharedMatchModal';
 import { RestartSyncModal } from './components/RestartSyncModal';
-import { SaveMatchToast } from './components/SaveMatchToast';
-import { ShareMatchModal } from './components/ShareMatchModal';
 import { SplashScreen } from './components/SplashScreen';
 import {
   GameScore,
   MatchConfig,
   MatchState,
   MatchTerminationReason,
-  PauseEventMeta,
   PauseEventType,
   PauseReason,
-  PauseSyncMeta,
   RallyOutcome,
   ShotRecord,
   ShotType,
   Side,
 } from './types/match';
-import {
-  formatPauseEventMetaEnglish,
-  formatPauseEventTypeLabelEnglish,
-  withFaultPenaltyMeta,
-} from './utils/pauseEventText';
 import {
   applyManualMatchSync,
   applyRallyOutcome,
@@ -50,19 +37,7 @@ import {
   oppositeSide,
   undoLastCompletedRally,
 } from './utils/bwfEngine';
-import {
-  captureInitialLaunchUrl,
-  detectInAppBrowser,
-} from './utils/inAppBrowser';
-import {
-  exitImmersiveFullscreen,
-  isInFullscreen,
-  requestImmersiveFullscreen,
-} from './utils/fullscreen';
-import {
-  clearSharedMatchFromUrl,
-  parseSharedMatchFromLocation,
-} from './utils/shareMatch';
+import { detectInAppBrowser } from './utils/inAppBrowser';
 import {
   ActiveSessionState,
   archiveMatch,
@@ -137,69 +112,10 @@ export default function App() {
   );
   const [archiveAnalyseTarget, setArchiveAnalyseTarget] =
     useState<MatchState | null>(null);
-  const [incomingShared, setIncomingShared] =
-    useState<IncomingSharedState>(null);
   const [showSplash, setShowSplash] = useState(true);
   const handleCloseSplash = useCallback(() => setShowSplash(false), []);
-  const [isFullscreen, setIsFullscreen] = useState(() => isInFullscreen());
-  const fullscreenOptOutRef = useRef(false);
 
   const rallySaveTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const syncFullscreen = () => {
-      setIsFullscreen(isInFullscreen());
-    };
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    document.addEventListener('webkitfullscreenchange', syncFullscreen);
-    return () => {
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
-    };
-  }, []);
-
-  // Keep screen awake during an active match on the court
-  const isCourtActive =
-    session.viewMode === 'court' &&
-    !!session.matchState &&
-    !session.matchState.matchWinner;
-  useEffect(() => {
-    if (!isCourtActive) return;
-    type WakeLockSentinelLike = { release?: () => Promise<void> };
-    const navWithWakeLock = navigator as Navigator & {
-      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
-    };
-    if (!navWithWakeLock.wakeLock) return;
-
-    let sentinel: WakeLockSentinelLike | null = null;
-    let released = false;
-
-    const acquire = async () => {
-      try {
-        if (document.visibilityState === 'visible' && !released) {
-          sentinel = await navWithWakeLock.wakeLock!.request('screen');
-        }
-      } catch {
-        // Wake lock unavailable or denied
-      }
-    };
-
-    void acquire();
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void acquire();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      released = true;
-      document.removeEventListener('visibilitychange', onVisibility);
-      if (sentinel?.release) {
-        void sentinel.release().catch(() => {});
-      }
-    };
-  }, [isCourtActive]);
 
   // Hydrate from IndexedDB & request persistent storage when running in real browser/PWA
   useEffect(() => {
@@ -230,31 +146,6 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  // Detect and open shared match links (#match=... or ?match=...) on load or hash navigation
-  useEffect(() => {
-    const inspectLocation = () => {
-      captureInitialLaunchUrl();
-      const parsed = parseSharedMatchFromLocation(
-        window.location.search,
-        window.location.hash
-      );
-      if (parsed.status === 'none') return;
-      clearSharedMatchFromUrl();
-      setShowSplash(false);
-      if (parsed.status === 'error') {
-        setIncomingShared({ kind: 'error' });
-        return;
-      }
-      archiveMatch(parsed.matchState);
-      setArchivedMatches(loadArchivedMatches());
-      setIncomingShared({ kind: 'ok', matchState: parsed.matchState });
-    };
-
-    inspectLocation();
-    window.addEventListener('hashchange', inspectLocation);
-    return () => window.removeEventListener('hashchange', inspectLocation);
   }, []);
 
   const scheduleLightweightRallySave = useCallback(() => {
@@ -339,8 +230,6 @@ export default function App() {
 
   const handleStartMatch = useCallback(
     (config: MatchConfig) => {
-      fullscreenOptOutRef.current = false;
-      void requestImmersiveFullscreen();
       const initialMatch = createInitialMatchState(config);
       commitSession(() => ({
         viewMode: 'court',
@@ -359,8 +248,6 @@ export default function App() {
   );
 
   const handleResumeMatch = useCallback(() => {
-    fullscreenOptOutRef.current = false;
-    void requestImmersiveFullscreen();
     commitSession((prev) => {
       if (!prev.matchState) return prev;
       return {
@@ -401,9 +288,6 @@ export default function App() {
   }, [commitSession]);
 
   const handleResumeUnchangedFromRestart = useCallback(() => {
-    if (!fullscreenOptOutRef.current) {
-      void requestImmersiveFullscreen();
-    }
     commitSession((prev) => ({
       ...prev,
       activeModal: 'none',
@@ -431,13 +315,9 @@ export default function App() {
       teamABoxes: { right: string; left: string };
       teamBBoxes: { right: string; left: string };
       detailSummary: string;
-      syncMeta?: PauseSyncMeta;
       note?: string;
       toastTypeLabel?: string;
     }) => {
-      if (!fullscreenOptOutRef.current) {
-        void requestImmersiveFullscreen();
-      }
       commitSession((prev) => {
         if (!prev.matchState) return prev;
         const syncedMatch = applyManualMatchSync(prev.matchState, params);
@@ -462,10 +342,10 @@ export default function App() {
       courtX: number,
       courtY: number,
       now: number
-    ): { ghostCount: number; autoCorrected: boolean; ignored: boolean } => {
+    ): { ghostCount: number; autoCorrected: boolean } => {
       const cur = sessionRef.current;
       if (!cur.matchState) {
-        return { ghostCount: 0, autoCorrected: false, ignored: false };
+        return { ghostCount: 0, autoCorrected: false };
       }
 
       let tapTimestamp = now;
@@ -525,13 +405,6 @@ export default function App() {
         tapTimestamp,
         { disableGhostFill }
       );
-      if (result.ignored || result.addedShots.length === 0) {
-        return {
-          ghostCount: 0,
-          autoCorrected: false,
-          ignored: true,
-        };
-      }
       commitSession(
         (prev) => ({
           ...prev,
@@ -544,7 +417,6 @@ export default function App() {
       return {
         ghostCount: result.ghostCount,
         autoCorrected: result.autoCorrected,
-        ignored: false,
       };
     },
     [commitSession]
@@ -701,53 +573,12 @@ export default function App() {
   );
 
   const handleClosePauseMenu = useCallback(() => {
-    if (!fullscreenOptOutRef.current) {
-      void requestImmersiveFullscreen();
-    }
     commitSession((prev) => ({
       ...prev,
       activeModal: 'none',
       pauseDraft: null,
     }));
   }, [commitSession]);
-
-  const handleOpenMatchSettings = useCallback(() => {
-    commitSession((prev) => {
-      if (!prev.matchState) return prev;
-      return { ...prev, activeModal: 'settings' };
-    });
-  }, [commitSession]);
-
-  const handleCancelMatchSettings = useCallback(() => {
-    commitSession((prev) => {
-      if (!prev.matchState) return prev;
-      return { ...prev, activeModal: 'pause' };
-    });
-  }, [commitSession]);
-
-  const handleSaveMatchSettings = useCallback(
-    (config: MatchConfig) => {
-      commitSession((prev) => {
-        if (!prev.matchState) return prev;
-        return {
-          ...prev,
-          activeModal: 'pause',
-          matchState: { ...prev.matchState, config },
-        };
-      });
-    },
-    [commitSession]
-  );
-
-  const handleToggleFullscreen = useCallback(() => {
-    if (isInFullscreen()) {
-      fullscreenOptOutRef.current = true;
-      void exitImmersiveFullscreen();
-    } else {
-      fullscreenOptOutRef.current = false;
-      void requestImmersiveFullscreen();
-    }
-  }, []);
 
   const handleOpenAnalyse = useCallback(() => {
     commitSession((prev) => ({
@@ -831,7 +662,6 @@ export default function App() {
       durationMs?: number,
       options?: {
         reasons?: PauseReason[];
-        meta?: PauseEventMeta;
         note?: string;
         toastTypeLabel?: string;
         incrementShuttle?: boolean;
@@ -839,7 +669,6 @@ export default function App() {
         changeOfEnds?: boolean;
         playerId?: string;
         playerName?: string;
-        faultPenalty?: boolean;
         terminateMatch?: {
           reason: MatchTerminationReason;
           playerId: string;
@@ -848,140 +677,27 @@ export default function App() {
         };
       }
     ) => {
-      if (options?.closePauseMenu && !fullscreenOptOutRef.current) {
-        void requestImmersiveFullscreen();
-      }
       commitSession((prev) => {
         if (!prev.matchState) return prev;
         const nextShuttlesUsed = options?.incrementShuttle
           ? prev.matchState.shuttlesUsed + 1
           : prev.matchState.shuttlesUsed;
+        const afterRallyNumber =
+          prev.matchState.rallies[prev.matchState.rallies.length - 1]
+            ?.rallyNumber ?? 0;
+        const toastType = options?.toastTypeLabel ?? type;
         const pauseId = `pause_${Date.now()}`;
         const term = options?.terminateMatch;
-
-        // Red Card (Fault Misconduct): +1 point and serve to the opposing side, player continues playing
-        let baseMatch = prev.matchState;
-        let triggeredInterval: MatchState['pendingInterval'] = null;
-        let faultPenaltyApplied = false;
-        let faultEndsSwitched = false;
-        let nextMeta = options?.meta;
-        let detailWithPenalty = detail;
-
-        if (!term && options?.faultPenalty && options.playerId) {
-          const faultPlayer = prev.matchState.config.players.find(
-            (p) => p.id === options.playerId
-          );
-          if (faultPlayer) {
-            const penalizedMatch = applyRallyOutcome(
-              prev.matchState,
-              [],
-              'FAULT',
-              null,
-              false,
-              false,
-              oppositeSide(faultPlayer.side),
-              faultPlayer.id
-            );
-            triggeredInterval = !penalizedMatch.matchWinner
-              ? penalizedMatch.pendingInterval
-              : null;
-            faultEndsSwitched =
-              penalizedMatch.sideMapping.left !==
-              prev.matchState.sideMapping.left;
-            baseMatch = penalizedMatch.pendingInterval
-              ? { ...penalizedMatch, pendingInterval: null }
-              : penalizedMatch;
-            faultPenaltyApplied = true;
-            nextMeta = withFaultPenaltyMeta(nextMeta);
-            detailWithPenalty = nextMeta
-              ? formatPauseEventMetaEnglish(nextMeta, {
-                  note: options?.note,
-                  fallbackPlayerId: options?.playerId,
-                  fallbackPlayerName: options?.playerName,
-                })
-              : `${detail} (+1 pt)`;
-          }
-        }
-
-        const afterRallyNumber =
-          baseMatch.rallies[baseMatch.rallies.length - 1]?.rallyNumber ?? 0;
         const winningSide = term
           ? oppositeSide(term.offendingSide)
-          : baseMatch.matchWinner;
-        const didChangeEnds =
-          Boolean(options?.changeOfEnds) || faultEndsSwitched;
-        if (
-          faultEndsSwitched &&
-          nextMeta &&
-          (nextMeta.kind === 'umpire' || nextMeta.kind === 'combined')
-        ) {
-          nextMeta = { ...nextMeta, changeOfEnds: true };
-          detailWithPenalty = formatPauseEventMetaEnglish(nextMeta, {
-            note: options?.note,
-            fallbackPlayerId: options?.playerId,
-            fallbackPlayerName: options?.playerName,
-          });
-        }
-
-        const nextModal = triggeredInterval
-          ? 'pause'
-          : options?.closePauseMenu
-            ? 'none'
-            : prev.activeModal;
-        const nextPauseDraft: PauseDraftState | null = triggeredInterval
-          ? {
-              subView: 'menu',
-              timerStartedAt: null,
-              openedAt: Date.now(),
-              selectedCleaning: false,
-              selectedShuttleChange: false,
-              selectedOther: false,
-              selectedInterval: true,
-              otherNote: '',
-              countdownDurationSec: triggeredInterval.durationSeconds,
-              intervalKind: triggeredInterval.kind,
-              intervalGameNumber: triggeredInterval.gameNumber,
-              intervalNextGameNumber: triggeredInterval.nextGameNumber,
-              intervalPoints: triggeredInterval.pointsAtInterval,
-              intervalChangeOfEnds: triggeredInterval.changeOfEnds,
-            }
-          : options?.closePauseMenu
-            ? null
-            : prev.pauseDraft;
-
-        const newPauseEvent = {
-          id: pauseId,
-          type,
-          reasons: options?.reasons,
-          detail: detailWithPenalty,
-          meta: nextMeta,
-          note: options?.note,
-          changeOfEnds: didChangeEnds || undefined,
-          playerId: options?.playerId,
-          playerName: options?.playerName,
-          gameNumber: baseMatch.currentGame,
-          afterRallyNumber,
-          scoreAtEvent: {
-            A: baseMatch.scoreA,
-            B: baseMatch.scoreB,
-          },
-          timestamp: Date.now(),
-          durationMs,
-        };
-        const englishToastType =
-          formatPauseEventTypeLabelEnglish(newPauseEvent);
+          : prev.matchState.matchWinner;
 
         return {
           ...prev,
-          activeModal: nextModal,
-          pauseDraft: nextPauseDraft,
-          currentShots: faultPenaltyApplied ? [] : prev.currentShots,
-          redoStack: faultPenaltyApplied ? [] : prev.redoStack,
-          correctionTiming: faultPenaltyApplied
-            ? null
-            : (prev.correctionTiming ?? null),
+          activeModal: options?.closePauseMenu ? 'none' : prev.activeModal,
+          pauseDraft: options?.closePauseMenu ? null : prev.pauseDraft,
           matchState: {
-            ...baseMatch,
+            ...prev.matchState,
             shuttlesUsed: nextShuttlesUsed,
             matchWinner: winningSide,
             termination: term
@@ -994,12 +710,32 @@ export default function App() {
                   pauseEventId: pauseId,
                   previousMatchWinner: prev.matchState.matchWinner,
                 }
-              : baseMatch.termination,
-            pauseEvents: [...baseMatch.pauseEvents, newPauseEvent],
-            lastEndsSwitchMessage: `${englishToastType}: ${detailWithPenalty}`,
+              : prev.matchState.termination,
+            pauseEvents: [
+              ...prev.matchState.pauseEvents,
+              {
+                id: pauseId,
+                type,
+                reasons: options?.reasons,
+                detail,
+                note: options?.note,
+                changeOfEnds: options?.changeOfEnds || undefined,
+                playerId: options?.playerId,
+                playerName: options?.playerName,
+                gameNumber: prev.matchState.currentGame,
+                afterRallyNumber,
+                scoreAtEvent: {
+                  A: prev.matchState.scoreA,
+                  B: prev.matchState.scoreB,
+                },
+                timestamp: Date.now(),
+                durationMs,
+              },
+            ],
+            lastEndsSwitchMessage: `${toastType}: ${detail}`,
             lastEvent: {
               key: 'engineEvents.pauseEventToast',
-              params: { pauseEventId: pauseId },
+              params: { type: toastType, detail },
             },
           },
         };
@@ -1032,8 +768,6 @@ export default function App() {
   }, [commitSession]);
 
   const handleEndMatchToSetup = useCallback(() => {
-    fullscreenOptOutRef.current = false;
-    void exitImmersiveFullscreen();
     commitSession((prev) => {
       if (prev.matchState && prev.matchState.rallies.length > 0) {
         archiveMatch(prev.matchState);
@@ -1057,32 +791,6 @@ export default function App() {
     });
   }, [commitSession]);
 
-  const handleImportMatchToArchive = useCallback((imported: MatchState) => {
-    archiveMatch(imported);
-    setArchivedMatches(loadArchivedMatches());
-  }, []);
-
-  const handleLoadImportedMatchAsActive = useCallback(
-    (imported: MatchState) => {
-      fullscreenOptOutRef.current = false;
-      void requestImmersiveFullscreen();
-      setRecoveredFromUpdatedAt(Date.now());
-      commitSession(() => ({
-        viewMode: 'court',
-        matchState: imported,
-        currentShots: [],
-        redoStack: [],
-        correctionTiming: null,
-        activeModal: imported.matchWinner ? 'none' : 'restart',
-        restartSource: 'recovery',
-        resultDraft: null,
-        pauseDraft: null,
-        updatedAt: Date.now(),
-      }));
-    },
-    [commitSession]
-  );
-
   const {
     viewMode,
     matchState,
@@ -1098,7 +806,6 @@ export default function App() {
   const isPauseOpen = activeModal === 'pause';
   const isAnalyseOpen = activeModal === 'analyse';
   const isRestartOpen = activeModal === 'restart';
-  const isMatchSettingsOpen = activeModal === 'settings';
 
   return (
     <>
@@ -1107,15 +814,18 @@ export default function App() {
           <MatchSetup
             existingActiveMatch={matchState}
             archivedMatches={archivedMatches}
-            isSplashVisible={showSplash}
-            suppressAutoHelp={Boolean(incomingShared)}
             onStartMatch={handleStartMatch}
             onResumeMatch={handleResumeMatch}
             onOpenRestartSync={handleOpenRestartFromSetup}
             onOpenArchiveAnalyse={(m) => setArchiveAnalyseTarget(m)}
-            onImportMatchToArchive={handleImportMatchToArchive}
-            onLoadImportedMatchAsActive={handleLoadImportedMatchAsActive}
           />
+          {archiveAnalyseTarget && (
+            <AnalyseModal
+              isOpen={true}
+              matchState={archiveAnalyseTarget}
+              onClose={() => setArchiveAnalyseTarget(null)}
+            />
+          )}
         </>
       ) : (
         <>
@@ -1129,7 +839,6 @@ export default function App() {
               isPauseOpen ||
               isAnalyseOpen ||
               isRestartOpen ||
-              isMatchSettingsOpen ||
               !!matchState.matchWinner
             }
             onRegisterTap={handleRegisterTap}
@@ -1160,10 +869,7 @@ export default function App() {
             onOpenRestartSync={handleOpenRestartFromPause}
             onLogPauseEvent={handleLogPauseEvent}
             onIncrementShuttle={handleIncrementShuttle}
-            onOpenSettings={handleOpenMatchSettings}
             onEndMatchToSetup={handleEndMatchToSetup}
-            isFullscreen={isFullscreen}
-            onToggleFullscreen={handleToggleFullscreen}
           />
 
           <RestartSyncModal
@@ -1189,44 +895,10 @@ export default function App() {
             onUndoLastRally={handleUndoLastRally}
             onStartNewMatch={handleEndMatchToSetup}
           />
-
-          {isMatchSettingsOpen && (
-            <MatchSetup
-              mode="active-match-settings"
-              existingActiveMatch={matchState}
-              archivedMatches={[]}
-              onSaveActiveMatch={handleSaveMatchSettings}
-              onCancelActiveMatch={handleCancelMatchSettings}
-            />
-          )}
         </>
       )}
 
-      {archiveAnalyseTarget && (
-        <AnalyseModal
-          isOpen={true}
-          matchState={archiveAnalyseTarget}
-          onClose={() => setArchiveAnalyseTarget(null)}
-        />
-      )}
-      <IncomingSharedMatchModal
-        incoming={incomingShared}
-        hasActiveUnfinishedMatch={
-          !!matchState && !matchState.matchWinner
-        }
-        onClose={() => setIncomingShared(null)}
-        onAnalyse={(m) => {
-          setIncomingShared(null);
-          setArchiveAnalyseTarget(m);
-        }}
-        onResumeOnCourt={(m) => {
-          setIncomingShared(null);
-          handleLoadImportedMatchAsActive(m);
-        }}
-      />
-      <ShareMatchModal />
       <OfflineIndicator />
-      <SaveMatchToast />
       <InAppBrowserBreakout />
       {showSplash && <SplashScreen onComplete={handleCloseSplash} />}
     </>

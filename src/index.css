@@ -31,16 +31,6 @@ select {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  -webkit-user-drag: none;
-}
-
-.court-touch-surface svg,
-.court-touch-surface svg * {
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-user-drag: none;
 }
 
 .setup-scroll-surface {

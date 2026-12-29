@@ -11,8 +11,8 @@
     "cancel": "Avbryt",
     "swap": "Byt",
     "analyse": "Analysera",
-    "exportJson": "Spara Match",
-    "json": "Spara",
+    "exportJson": "Exportera JSON",
+    "json": "JSON",
     "singles": "Singel",
     "doubles": "Dubbel",
     "side": "Sida",
@@ -24,20 +24,11 @@
     "pts": "PNK",
     "live": "Pågår",
     "splashSubtitle": "Ögonfri BWF-matchregistrering & taktisk analys",
-    "tapToContinue": "Tryck var som helst för att fortsätta",
-    "matchSavedTitle": "Match sparad",
-    "matchSavedHint": "Sparad i mappen Hämtade filer / Downloads.",
-    "copyFilename": "Kopiera filnamn",
-    "filenameCopied": "Kopierat",
-    "shareMatch": "Dela"
+    "tapToContinue": "Tryck var som helst för att fortsätta"
   },
   "setup": {
     "title": "Ny matchinställning",
     "subtitle": "Konfigurera spelare, BWF-poängregler och startrutor innan ni kliver in på banan.",
-    "activeSettingsTitle": "Matchinställningar",
-    "activeSettingsSubtitle": "Ändra matchinformation, regler och spelare.",
-    "activeDisciplineNote": "Spelklass (singel/dubbel) kan inte ändras under en pågående match.",
-    "saveSettings": "Spara",
     "matchInProgress": "Pågående match",
     "resumeMatch": "Återuppta match",
     "adjustAndResume": "Justera / Synka",
@@ -86,8 +77,6 @@
     "rulesSummaryLine": "Bäst av {totalGames} till {points} (max {cap}) · {intervals}",
     "rulesIntervalsOn": "BWF-pauser ({midSec}s / {gameSec}s)",
     "rulesIntervalsOff": "Pauser AV",
-    "bwfSwitchOn": "BWF PÅ",
-    "bwfSwitchOff": "AV",
     "gamesToWinLabel": "Set för vinst",
     "bo1": "1 (Bäst av 1)",
     "bo3": "2 (Bäst av 3)",
@@ -116,26 +105,14 @@
     "server": "Servare",
     "receiver": "Mottagare",
     "startMatchCta": "Starta match på banan",
-    "recentMatchesTitle": "Senaste registrerade matcher",
-    "loadSavedMatchBtn": "Ladda in sparad match",
-    "noArchivedMatchesHint": "Inga lokalt sparade matcher ännu. Du kan ladda in en exporterad matchfil från mobilen."
+    "recentMatchesTitle": "Senaste registrerade matcher"
   },
   "disciplines": {
-    "MS": {
-      "name": "Herrsingel"
-    },
-    "WS": {
-      "name": "Damsingel"
-    },
-    "MD": {
-      "name": "Herrdubbel"
-    },
-    "WD": {
-      "name": "Damdubbel"
-    },
-    "XD": {
-      "name": "Mixeddubbel"
-    }
+    "MS": { "name": "Herrsingel" },
+    "WS": { "name": "Damsingel" },
+    "MD": { "name": "Herrdubbel" },
+    "WD": { "name": "Damdubbel" },
+    "XD": { "name": "Mixeddubbel" }
   },
   "court": {
     "gameUpper": "SET",
@@ -167,22 +144,10 @@
     "step2Title": "Steg 2 · Avslutande slag",
     "resumeTap": "Fortsätt trycka",
     "outcomes": {
-      "IN": {
-        "label": "INNE",
-        "desc": "Vinnare / Landade inne"
-      },
-      "OUT": {
-        "label": "UTE",
-        "desc": "Lång eller bred"
-      },
-      "FAULT": {
-        "label": "FEL",
-        "desc": "Nät / Servefel / Touch"
-      },
-      "LET": {
-        "label": "LET",
-        "desc": "Spela om duellen (ingen poäng)"
-      }
+      "IN": { "label": "INNE", "desc": "Vinnare / Landade inne" },
+      "OUT": { "label": "UTE", "desc": "Lång eller bred" },
+      "FAULT": { "label": "FEL", "desc": "Nät / Servefel / Touch" },
+      "LET": { "label": "LET", "desc": "Spela om duellen (ingen poäng)" }
     },
     "outcomePrefix": "Utfall:",
     "pointAwardedTo": "Poäng tilldelas",
@@ -209,11 +174,8 @@
       "umpire": "Domarbeslut",
       "cleaning": "Bantorkning",
       "shuttle": "Bollbyte",
-      "video": "Videogranskning",
-      "endMatchConfirm": "Avsluta match?"
+      "video": "Videogranskning"
     },
-    "endMatch": "Avsluta match",
-    "endMatchConfirmPrompt": "Vill du avsluta matchen? Dina matchuppgifter sparas i arkivet och du kommer tillbaka till inställningarna för en ny match.",
     "analyseTitle": "Analysera",
     "analyseSubtitle": "Slagkarta, placering & taktisk statistik",
     "umpireCall": "Domarbeslut",
@@ -223,8 +185,6 @@
     "undoLastRally": "Ångra senaste duell",
     "setup": "Inställningar",
     "resumeCourt": "Tillbaka till banan",
-    "enterFullscreen": "Helskärm",
-    "exitFullscreen": "Avsluta helskärm",
     "pauseDurationLabel": "Paustid",
     "restRemainingLabel": "Kvar på vilan",
     "restOverLabel": "Vilan slut",
@@ -351,21 +311,6 @@
       "streakBadge": "{winner}: +{count} raka",
       "concededBadge": "-{count} tapp"
     },
-    "rallyLength": {
-      "title": "Vunna poäng efter duelllängd",
-      "subtitle": "Baserat på antal slag per poänggivande duell (korta, medellånga, långa).",
-      "empty": "Registrera poänggivande dueller med slag för att se statistik över duelllängd.",
-      "shortLabel": "Korta",
-      "shortRange": "1–4 slag",
-      "mediumLabel": "Medellånga",
-      "mediumRange": "5–9 slag",
-      "longLabel": "Långa",
-      "longRange": "10+ slag",
-      "totalBadge": "{count} p",
-      "longestLabel": "Längsta duellen",
-      "longestValue": "{shots} slag · Set {game} ({scoreA}–{scoreB}) · {winner}",
-      "longRallyBadge": "{count} slag"
-    },
     "rallyList": {
       "title": "Alla dueller & rallystatistik",
       "countBadge": "{count} dueller",
@@ -406,8 +351,8 @@
       "prevRally": "Föregående",
       "nextRally": "Nästa",
       "playReplay": "Spela upp",
-      "playReplay5x": "Spela upp ×5",
-      "playReplay10x": "Spela upp ×10",
+      "playReplay5x": "Play×5",
+      "playReplay10x": "Play×10",
       "pauseReplay": "Pausa",
       "showAllShotsBtn": "Alla ({count})",
       "stepCounter": "Slag {current} / {total}",
@@ -448,16 +393,8 @@
     "iosStep1End": "i Safaris verktygsfält.",
     "iosStep2": "2. Skrolla ned och tryck på",
     "iosStep2Bold": "Lägg till på hemskärmen",
-    "iosStep2End": "för att dölja Safaris nedre knapprad och köra i helskärm offline.",
-    "iosBottomBarTip": "Tips: Vill du även låsa iPhones nedre sveplist under match kan du aktivera Guidad åtkomst i iOS Inställningar → Hjälpmedel.",
-    "offlineBadge": "Offlineläge · Sparat lokalt",
-    "installGuideBtn": "Installera",
-    "browserGuideTitle": "Installera i webbläsaren",
-    "browserGuideIntro": "Installera Badminton Match Coach för helskärm offline och säker lagring av dina matcher.",
-    "browserGuideChrome": "Chrome / Edge (Android & dator): Öppna menyn (⋮) och välj \"Installera app\" eller \"Lägg till på startskärmen\".",
-    "browserGuideSamsung": "Samsung Internet: Tryck på menyn (≡) → \"Lägg till sida på\" → \"Startskärm\".",
-    "browserGuideFirefox": "Firefox (Android): Öppna menyn (⋮) och välj \"Installera\" eller \"Lägg till på startskärmen\".",
-    "browserGuideSafariMac": "Safari (Mac): Välj Arkiv → \"Lägg till i Dock\"."
+    "iosStep2End": "för helskärms- och offlineläge.",
+    "offlineBadge": "Offlineläge · Sparat lokalt"
   },
   "breakout": {
     "openedInside": "Öppnad inuti {appName}",
@@ -466,8 +403,6 @@
     "descriptionMiddle": "i {appName}s inbyggda webbläsare. För säker matchlagring bör du öppna sidan i",
     "descriptionBrowserIOS": "Safari",
     "descriptionBrowserAndroid": "Chrome / systemets webbläsare",
-    "browser": "webbläsaren",
-    "inAppBrowser": "inbyggd webbläsare",
     "descriptionSuffix": "och spara den som en PWA-app.",
     "idbTitle": "IndexedDB & Lokal data:",
     "idbDesc": "Data som sparas i {appName} stannar i en tillfällig WebView och kan rensas när appen stängs.",
@@ -497,12 +432,7 @@
     "openInSystemBrowser": "Öppna i systemets webbläsare",
     "linkCopied": "Länk kopierad — Klistra in i {browser}",
     "copyLink": "Kopiera länk för att öppna i {browser}",
-    "continueAnyway": "Fortsätt i {appName} ändå (tillfällig lagring)",
-    "sharedMatchPreserved": "Din delade matchlänk följer med när du öppnar i {browser} eller kopierar länken.",
-    "sharedMatchTooLongForIntent": "Matchlänken är för lång för direktöppning i Android. Kopiera länken nedan och klistra in den i {browser} så följer hela matchen med.",
-    "iosGenericTip": "Leta efter ···, ⋮ eller Safari-kompassen i {appName} och välj \"Öppna i Safari\" / \"Öppna i extern webbläsare\".",
-    "copySharedMatchLink": "Kopiera länk (med matchen) för {browser}",
-    "copiedManualHint": "Kunde inte kopiera automatiskt. Håll in på länken nedan för att kopiera:"
+    "continueAnyway": "Fortsätt i {appName} ändå (tillfällig lagring)"
   },
   "languageModal": {
     "buttonLabel": "Språk",
@@ -560,128 +490,5 @@
     "logSidesSwapped": "Sidbyte",
     "logReceiversSwapped": "Mottagare bytta",
     "logServerPart": "{player} servar"
-  },
-  "loadMatchModal": {
-    "title": "Ladda in sparad match",
-    "subtitle": "Importera en krypterad och komprimerad fil från Badminton Match Coach.",
-    "currentPathLabel": "Aktiv sökväg / mapp",
-    "pathCustomFallback": "Vald mapp",
-    "folders": {
-      "downloads": "Downloads / Hämtade filer",
-      "documents": "Dokument",
-      "desktop": "Skrivbord"
-    },
-    "changePathBtn": "Byt sökväg",
-    "pickFileCta": "Välj fil från mobilen",
-    "loadingFile": "Dekrypterar & läser in...",
-    "encryptedHint": "Läser krypterade .BMCMatch-filer (samt äldre JSON-exporter).",
-    "changePathTitle": "Byt sökväg / mapp",
-    "resetToDownloads": "Återställ till Downloads",
-    "quickFolderPresets": "Välj startmapp",
-    "pickCustomFolderBtn": "Välj annan mapp på enheten...",
-    "browseAnyFolderMobileBtn": "Bläddra i valfri mapp på mobilen",
-    "filesInFolderTitle": "Filer i \"{folder}\"",
-    "refreshFolder": "Uppdatera",
-    "grantFolderPermission": "Ge läsbehörighet till denna mapp",
-    "noFilesInFolder": "Inga sparade .BMCMatch-, .bmc- eller .json-matchfiler hittades i mappen.",
-    "mobilePathGuide": "Ligger filen inte i Downloads? På iPhone: tryck på \"Bläddra\" uppe till vänster i Filer. På Android: tryck på menyikonen (☰) eller bakåtpilen för att välja t.ex. Dokument, Intern lagring eller Google Drive.",
-    "errors": {
-      "invalid_format": "Okänt filformat. Välj en giltig fil exporterad från Badminton Match Coach.",
-      "decryption_failed": "Kunde inte dekryptera filen. Den kan vara skadad eller inte skapad av appen.",
-      "corrupt_data": "Matchdatan i filen verkar vara skadad eller ofullständig."
-    },
-    "loadedSuccessBadge": "Inläst & sparad i historiken",
-    "replaceActiveWarning": "Du har redan en pågående match. Om du laddar in den här matchen på banan ersätts den pågående matchen.",
-    "confirmReplaceActive": "Ersätt & fortsätt",
-    "analyseLoadedBtn": "Analysera match",
-    "resumeLoadedBtn": "Fortsätt på banan"
-  },
-  "helpModal": {
-    "buttonLabel": "Hjälp",
-    "title": "Snabbguide",
-    "subtitle": "En enkel översikt över hur du ställer in och registrerar en match.",
-    "gotIt": "Okej, jag förstår",
-    "tip": "Matchen sparas automatiskt på enheten och fungerar även offline.",
-    "sections": {
-      "setup": {
-        "title": "1. Inför matchen",
-        "items": [
-          "Välj disciplin (MS, WS, MD, WD, XD), åldersklass, BWF-regler och spelarnamn.",
-          "Ange vem som servar först och startsidor under Slantsingling & Startuppställning och starta sedan matchen.",
-          "Använd Ladda in sparad match för att öppna en tidigare exporterad .BMCMatch- eller .json-fil."
-        ]
-      },
-      "court": {
-        "title": "2. På banan (gester)",
-        "items": {
-          "tap": {
-            "label": "Snabbt tryck",
-            "desc": "Registrera varje slag där bollen slås. Missar du ett slag fylls det i automatiskt som ett spökslag."
-          },
-          "drag": {
-            "label": "Håll in & dra",
-            "desc": "Håll in och dra sista bollklicket för att justera position, välja INNE/UTE/LET/FEL samt välja avgörande slagtyp."
-          },
-          "holdPause": {
-            "label": "Håll in mellan rallyn",
-            "desc": "Långklicka på banan innan nästa serve för att öppna pausmenyn."
-          },
-          "swipeLeft": {
-            "label": "Svep vänster",
-            "desc": "Ångra senaste slaget, eller öppna föregående avslutade rally."
-          },
-          "swipeRight": {
-            "label": "Svep höger",
-            "desc": "Gör om ett slag du nyss ångrade."
-          }
-        }
-      },
-      "result": {
-        "title": "3. Avsluta ett rally",
-        "items": [
-          "Välj INNE, UTE, FEL eller LET. Vid INNE, UTE eller FEL bekräftar du sedan avgörande slag och spelare (LET spelas om direkt).",
-          "Om du vill kan du även markera Backhand eller Fint / Deception innan du bekräftar.",
-          "Poäng, servare och serveruta uppdateras automatiskt. Om BWF-pauser är aktiverade öppnas pausmenyn och sidbyten sker automatiskt."
-        ]
-      },
-      "pause": {
-        "title": "4. Pausmeny & analys",
-        "items": [
-          "Följ pausnedräkning och matchtid, och logga bantorkning, bollbyte, annat, domarbeslut eller videogranskning.",
-          "Använd Justera poäng, sidbyte & serve om du behöver ändra poäng, sidbyte eller vem som ska serva.",
-          "Öppna Analysera för placeringskarta, fördelning av avslutande slag, poängutveckling & heat-graf samt duellhistorik med uppspelning. Använd Spara Match för att exportera en säkerhetskopia (.BMCMatch)."
-        ]
-      },
-      "shareApp": {
-        "title": "5. Dela appen",
-        "desc": "Låt en annan tränare eller spelare skanna QR-koden för att öppna appen i sin mobil.",
-        "shareText": "Öppna Badminton Match Coach i din mobil:"
-      }
-    },
-    "copyright": "Copyright © 2026 Bo-Göran Luttrén (Gäller endast Appen)",
-    "disclaimer": "Ansvarsfriskrivning: All matchdata sparas lokalt på din enhet och tillhör dig. Appen tillhandahålls som ett hjälpmedel för poängräkning och analys."
-  },
-  "shareModal": {
-    "title": "Dela match",
-    "subtitle": "Skicka länken så kan mottagaren öppna matchen direkt i appen.",
-    "linkLabel": "Delningslänk",
-    "sizeInfo": "Längd: {chars} tecken (~{kb} KB)",
-    "copyLinkBtn": "Kopiera länk",
-    "copiedBtn": "Kopierad!",
-    "nativeShareBtn": "Dela via enhet",
-    "privacyNote": "Hela matchen packas och krypteras direkt i länken efter # — ingen server eller databas behövs.",
-    "longLinkWarning": "Matchen är stor så länken blir lång. Vissa chattappar eller SMS kan kapa den. Om länken inte går att öppna, skicka filen via Spara Match (.BMCMatch) i stället.",
-    "saveFileFallbackBtn": "Spara Match (.BMCMatch)",
-    "incomingTitle": "Delad match mottagen",
-    "incomingBadge": "Sparad i historiken",
-    "incomingFinishedNote": "Matchen är avslutad och redo att analyseras.",
-    "incomingUnfinishedNote": "Matchen pågår fortfarande. Du kan analysera den eller fortsätta registrera på banan.",
-    "replaceActiveWarning": "Du har redan en pågående match på banan. Om du fortsätter denna delade match på banan ersätts din pågående match.",
-    "analyseBtn": "Analysera match",
-    "resumeBtn": "Fortsätt på banan",
-    "confirmReplaceBtn": "Ersätt & fortsätt",
-    "errorTitle": "Kunde inte öppna delad match",
-    "errorBody": "Delningslänken verkar vara ofullständig eller skadad (t.ex. avkapad i ett meddelande). Be avsändaren skicka .BMCMatch-filen i stället.",
-    "shareText": "Öppna den här badmintonmatchen i Match Coach: {match}"
   }
 }

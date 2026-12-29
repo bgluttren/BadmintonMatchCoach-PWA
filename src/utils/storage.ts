@@ -1,8 +1,4 @@
 import {
-  decodeImportedMatchFile,
-  encodeEncryptedMatchFile,
-} from './matchCrypto';
-import {
   AgeCategory,
   CourtHalf,
   IntervalKind,
@@ -133,13 +129,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
-export type ActiveModalType =
-  | 'none'
-  | 'result'
-  | 'pause'
-  | 'analyse'
-  | 'restart'
-  | 'settings';
+export type ActiveModalType = 'none' | 'result' | 'pause' | 'analyse' | 'restart';
 export type RestartSource = 'recovery' | 'pause' | 'setup';
 
 export interface ResultDraftState {
@@ -158,8 +148,7 @@ export type PauseSubView =
   | 'umpire'
   | 'cleaning'
   | 'shuttle'
-  | 'video'
-  | 'endMatchConfirm';
+  | 'video';
 
 export interface PauseDraftState {
   subView: PauseSubView;
@@ -540,57 +529,39 @@ export async function hydrateFromIndexedDB(): Promise<{
   };
 }
 
-export async function saveCustomDirectoryHandle(
-  handle: FileSystemDirectoryHandle
-): Promise<void> {
-  await idbPut(IDB_STORE_KV, 'custom_match_dir_handle', handle);
-}
+export function exportMatchAsJSON(state: MatchState): void {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    app: 'BadmintonMatchCoach',
+    matchConfig: state.config,
+    scoreSummary: {
+      currentGame: state.currentGame,
+      scoreA: state.scoreA,
+      scoreB: state.scoreB,
+      gamesWonA: state.gamesWonA,
+      gamesWonB: state.gamesWonB,
+      completedGames: state.completedGames,
+      matchWinner: state.matchWinner,
+      shuttlesUsed: state.shuttlesUsed,
+    },
+    rallies: state.rallies,
+    pauseEvents: state.pauseEvents,
+  };
 
-export async function loadCustomDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
-  return idbGet<FileSystemDirectoryHandle>(
-    IDB_STORE_KV,
-    'custom_match_dir_handle'
-  );
-}
-
-export async function clearCustomDirectoryHandle(): Promise<void> {
-  await idbDelete(IDB_STORE_KV, 'custom_match_dir_handle');
-}
-
-export const MATCH_SAVED_EVENT = 'bmc:match-saved';
-
-export function exportMatchAsJSON(state: MatchState): string {
-  const encryptedBytes = encodeEncryptedMatchFile(state);
-  const safeBuffer = new Uint8Array(encryptedBytes);
-  const blob = new Blob([safeBuffer], {
-    type: 'application/octet-stream',
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
   });
   const url = URL.createObjectURL(blob);
-  const safeName =
-    (state.config.matchName || 'match')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_|_$/g, '') || 'match';
+  const safeName = (state.config.matchName || 'match')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
   const dateStr = new Date().toISOString().slice(0, 10);
-  const filename = `badmintonmatchcoach_${safeName}_${dateStr}.BMCMatch`;
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = `badmintonmatchcoach_${safeName}_${dateStr}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent<{ filename: string }>(MATCH_SAVED_EVENT, {
-        detail: { filename },
-      })
-    );
-  }
-  return filename;
-}
-
-export async function importMatchFromFile(file: File): Promise<MatchState> {
-  const buffer = await file.arrayBuffer();
-  return decodeImportedMatchFile(new Uint8Array(buffer));
 }

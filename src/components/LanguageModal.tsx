@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   Download,
@@ -9,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import { BUILTIN_PACKS } from '../i18n/builtin';
 
 interface LanguageModalProps {
   isOpen: boolean;
@@ -39,20 +38,6 @@ export const LanguageModal: React.FC<LanguageModalProps> = ({
     text: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -119,15 +104,8 @@ export const LanguageModal: React.FC<LanguageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      role="dialog"
-      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-emerald-800/80 bg-[#0B241E] shadow-2xl">
         {/* Header */}
@@ -217,7 +195,7 @@ export const LanguageModal: React.FC<LanguageModalProps> = ({
                         )}
                       </div>
                       <div className="mt-0.5 text-[11px] text-emerald-100/60">
-                        {BUILTIN_PACKS[item.code]
+                        {item.code === 'en'
                           ? t('languageModal.builtInBadge')
                           : isCached
                             ? t('languageModal.cachedOfflineBadge')

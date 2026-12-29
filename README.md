@@ -32,16 +32,13 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 - **100% Responsive Orientation**: Automatically renders an official **1340 cm × 610 cm** BWF court horizontally in landscape and rotated 90° clockwise in portrait, with aspect-ratio-compensated upright typography and shot markers.
 - **High-Speed Multi-Pointer Tracking**: Built to handle **4+ taps per second** (including overlapping two-thumb taps) using a concurrent pointer `Map` and zero-blocking in-memory shot updates during intense rallies.
 - **Idle Service Box Illumination**: Highlights the active **Server** box (amber with shuttlecock icon) and diagonal **Receiver** box (emerald dashed), dynamically updating by score parity (even = right box, odd = left box).
-- **First-Serve Box Snap**: While waiting for the first serve tap, a tap within **150 cm** of the active Server box snaps to the nearest service-box line, helping recover missed taps when the user is focused on the players.
 - **Gesture-Driven Tracking (Zero UI Clutter During Play)**:
   - **Quick Tap**: Logs shot coordinates sequentially along the rally.
-  - **Smart Guardrail**: Automatically mirrors accidental near-net wrong-half taps (`<= 198 cm` from the net) onto the expected alternating court half (flagged as auto-corrected).
-  - **Duplicate Same-Side Tap Filter (Far from Net)**: Within the 3-second rally window (`<= 3000 ms`), if the previous shot is a clear non-ghost tap on its half (`>= 28 cm` from the net) and another tap lands far from the net (`> 198 cm`, behind the short service line) on that **same** wrong half, the extra tap is safely ignored without changing the rally sequence, undo/redo stacks, correction timing, or shot count (showing a brief `"Ignored duplicate tap"` toast). Gaps `> 3000 ms` continue to insert ghost shots normally.
+  - **Smart Guardrail**: Automatically mirrors accidental wrong-half taps onto the expected alternating court half (flagged as auto-corrected).
   - **Ghost Shot Gap-Filling**: If > 3 seconds pass between taps, realistic alternating ghost shots (~1 per 1.2s) are inserted with parity alignment so the resumed tap lands on the correct side.
-  - **Swipe Left / Swipe Right (Atomic Ghost Undo/Redo)**: Each manual tap and any ghost shots it generated share an `actionGroupId`, so **Undo** (swipe left) and **Redo** (swipe right) remove or restore the entire group atomically. Tapping a new shot after Undo activates `correctionTiming` (`disableGhostFill` with preserved `remainingTimestamps`) so re-placing shots does not generate new ghost shots. Swiping **Left** between rallies reverts the last completed rally (score, rotation, and ends) and restores its shots right back into **rally mode**.
-  - **Long-Press During a Rally & Drag (`180ms` on last shot / `360ms` elsewhere)**: Enters **Free Landing Position Drag** with a live `(x cm, y cm)` readout; slow early finger drift does not cancel the hold, and window-level pointer fallbacks prevent dropped gestures if pointer capture is lost. Releasing opens the Rally Result sheet and immediately persists the rally.
-  - **Long-Press (`360ms`) Between Rallies**: Opens the **Match Pause Menu**.
-  - **Browser Context / Image Menu Suppression**: Disables pointer/drag/callout handling on the court SVG (`pointer-events: none`, `-webkit-user-drag: none`), prevents native `touchstart`/`touchmove`/`selectstart`/`dragstart` on the active court, and blocks capture-phase `contextmenu` events during gestures and briefly after release so mobile browsers never display an image/long-press menu over the Outcome or Pause modal.
+  - **Swipe Left / Swipe Right**: Atomic **Undo** / **Redo** of the last tap action group during a rally; swiping **Left** between rallies reverts the last completed rally (score, rotation, and ends) and restores its shots right back into **rally mode**.
+  - **Long-Press (450ms) During a Rally & Drag**: Enters **Free Landing Position Drag** with a live `(x cm, y cm)` readout; releasing opens the Rally Result sheet and immediately persists the rally.
+  - **Long-Press (450ms) Between Rallies**: Opens the **Match Pause Menu**.
 
 ### 3. Official BWF Scoring & Rotation Engine
 - **Automatic Rotation**:
@@ -52,14 +49,12 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
   - At the mid-game interval in every game when the leading score reaches `Math.ceil(pointsPerGame / 2)` (e.g., **11 points** in a 21-point game) with an automatic **60s** interval — changing ends only in the deciding game per BWF Law 8.1.3.
 - **Two-Step Rally Result Sheet**:
   - **Step 1**: Choose `IN`, `OUT`, `FAULT`, or `LET` (replay rally with no score change).
-  - **Step 2**: Auto-infers winning side and finishing player (with one-tap **Swap** safeguard and Doubles hitter selector), plus all 8 finishing stroke types (`Smash`, `Clear`, `Drop`, `Net Stop`, `Drive`, `Block`, `Lift`, `Serve`) and optional **Backhand** / **Deception** modifiers.
-  - **Fault Penalty Player Selection & Invariant**: On `FAULT`, all players on both sides (Singles and Doubles, ordered to match the active left/right court ends) appear under **Fault Committed By** while keeping shot type, Backhand, and Deception selections intact. Selecting the penalized player always awards the point to the opposing side, enforced both in the UI and inside `applyRallyOutcome` so the faulting player can never win the point.
-  - **Server, Side & Next-Serve Indicators**: Highlights the current serving side (`SERVING`), active server (`S`), and court ends (`Left`/`Right`) in the Fault and Doubles selectors, and shows a live **Next serve** preview (side, server, box, and any triggered change of ends) derived directly from `applyRallyOutcome`.
+  - **Step 2**: Auto-infers winning side and finishing player (with one-tap **Swap** safeguard and Doubles hitter selector), plus finishing stroke type (`Smash`, `Clear`, `Drop`, `Net Stop`, `Drive`, `Lift`, `Serve`) and optional **Backhand** / **Deception** modifiers.
 
 ### 4. Pause Menu & Match Management
 - **Automatic Interval Countdown & Live Timers**: When an official mid-game or between-game interval is reached, the Pause Menu opens automatically with a **countdown rest timer** (showing remaining rest time + progress bar and overtime indicator if exceeded, plus a **Change of Ends** indicator). For manual pauses, it displays a live count-up **Pause Timer** from the latest rally's landing point alongside **Match Time** (`MM:SS` / `H:MM:SS`).
 - **Multi-Select Pause Reasons (`Other` Default)**: **Court Cleaning** and **Shuttle Change** (`+1 shuttle`) can be toggled simultaneously during the same stoppage (and combined with official **BWF Intervals**). If no specific reason is selected on manual pauses, **Other** (`Annat`) is active by default with an optional note field.
-- **Umpire Call & Video Call Reviews**: Log umpire rulings (`Service Fault Called`, `Line Judge Overrule`, `Yellow Card`, `Red Card`, `Black Card / Disqualified`, `Medical / Injury Stoppage`, `Walkover (WO)`, `General Intervention`) and video challenge verdicts (combining any active shuttle/cleaning toggles and full pause duration). Warnings, cards, medical stoppages, Walkover (WO), and Black Card rulings prompt for the specific player involved (with court ends, `SERVING` side, and `S` server markers). **Red Card (Fault Misconduct)** (`+1 pt` badge) applies a BWF fault penalty point via `applyRallyOutcome`—awarding **+1 point and the serve to the opposing side** (including rotation, any triggered interval/side switch, or game/match win, with undo support)—while the player continues playing. WO and Black Card immediately end the match in favor of the opposing side (with undo support).
+- **Umpire Call & Video Call Reviews**: Log umpire rulings (`Service Fault Called`, `Line Judge Overrule`, `Yellow Card`, `Red Card`, `Black Card / Disqualified`, `Medical / Injury Stoppage`, `Walkover (WO)`, `General Intervention`) and video challenge verdicts (combining any active shuttle/cleaning toggles and full pause duration). Warnings, cards, medical stoppages, Walkover (WO), and Black Card rulings prompt for the specific player involved; WO and Black Card immediately end the match in favor of the opposing side (with undo support).
 - **Adjust Score, Ends & Server (Manual Sync)**: Accessible anytime from the Pause Menu to update the current game and score (plus completed game scores), apply a **Change of Ends at any score** (for example when a forgotten side switch is discovered mid-set), and update who serves next (including Doubles server & receiving-partner box assignment on an interactive mini-court).
 - **Swipe Back to Undo Opening**: Swiping back (or pressing `Escape`) in the Pause Menu steps back from a subview or closes the Pause Menu without logging a pause event, immediately returning to the court.
 - **Analyse Round-Trip**: Opening **Analyse** from the Pause Menu and closing it returns directly to the Pause Menu with the running pause timer and selected reasons preserved.
@@ -71,7 +66,7 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
   - Always preserves each player/team's **initial Setup court side** (normalizing shots from later sets or mid-set side switches onto their starting halves as if no side switches occurred).
   - Draws **origin-to-landing trajectory lines** (`○ Hit from → ● Landing` with directional arrows) showing where each finishing shot was struck and where it landed, plus an **All Strokes** toggle.
 - **Finishing Shot Distribution & Set Progression**:
-  - Breakdown across all 8 shot types, grouped into **Standard**, **Backhand**, and **Deception** per shot type with `All / Standard / Backhand / Deception` filter tabs and per-side **Won (`✓`) / Error (`✗`)** counts.
+  - Breakdown across all 7 shot types, grouped into **Standard**, **Backhand**, and **Deception** per shot type with `All / Standard / Backhand / Deception` filter tabs and per-side **Won (`✓`) / Error (`✗`)** counts.
   - Game-by-game score progression list.
 - **Score Progression & Heat Graph**:
   - Continuous full-match **dual score progression curves** (`Side A` in emerald vs `Side B` in amber) with shaded lead gaps so you immediately see pull-aways, comebacks, and crossovers across all sets, paired with a **point-by-point momentum heat strip**, exact **lead changes**, **momentum shifts**, longest runs per side, vertical **set-transition** divider lines (`G2`, `G3`, ...), and **mid-game interval** markers (`11 pts`) in every set, plus tap/hover rally inspection.
@@ -90,27 +85,7 @@ An **eyes-free, real-time badminton match tracker and tactical shot analysis Pro
 ### 7. Multi-Language Support & External Language Packs
 - **English (`en`) Default Built-In**: All UI strings, court labels, modals, and engine notices are externalized into `src/i18n/en.ts`, ensuring English always works offline out of the box with automatic key-level fallback.
 - **Site-Hosted Language Packs (`/locales/`)**: Hosts `/locales/manifest.json`, `/locales/en.json`, and `/locales/sv.json` (Swedish) on the site. New languages can be added simply by dropping a `<lang>.json` file into `public/locales/` and registering it in `manifest.json`.
-- **On-Demand Loading & Offline Caching**: Users can switch languages via the header language picker, load a custom language pack from any URL, import a local `.json` file, or download `en.json` as a translation template. Loaded packs are cached in `localStorage` (`badminton_match_coach_lang_packs_v2`) and via Workbox `badminton-match-coach-locales-json-v2` (`NetworkFirst`, scoped to this app's base path).
-
-### 8. Shared-Origin Storage & Cache Isolation
-Because this app may be hosted in a subdirectory (e.g. `/BGL/Badminton/`) on the same domain (origin) as other apps, remember that **IndexedDB, `localStorage`, `sessionStorage`, and Cache Storage (`window.caches`) are all origin-wide in browsers — NOT subdirectory-isolated**. Only Service Worker registration `scope` is path-isolated.
-
-To prevent any collisions with sibling apps on the same domain, all storage and cache identifiers are strictly namespaced:
-
-| Layer | Identifier(s) | Scope / Notes |
-| :--- | :--- | :--- |
-| **PWA Manifest / SW Scope** | `id: '/BGL/Badminton/'`, `scope: '/BGL/Badminton/'`, `start_url: '/BGL/Badminton/?v=6'` | Path-isolated from sibling apps |
-| **IndexedDB** | `BadmintonMatchCoachDB` (v1, stores: `kv`, `archived_matches`) | Unique app-specific DB name |
-| **`localStorage`** | `badminton_match_coach_active_v1`, `badminton_match_coach_session_v1`, `badminton_match_coach_rally_draft_v1`, `badminton_match_coach_setup_draft_v1`, `badminton_match_coach_last_rules_v1`, `badminton_match_coach_archive_v1`, `badminton_match_coach_import_path_v1`, `badminton_match_coach_lang_active_v1`, `badminton_match_coach_lang_packs_v2`, `badminton_match_coach_lang_manifest_v2` | All keys prefixed with `badminton_match_coach_` |
-| **`sessionStorage`** | `badminton_match_coach_iab_dismissed_v1` | Prefixed with `badminton_match_coach_` |
-| **Workbox Precache (`cacheId`)** | `badminton-match-coach` (`cleanupOutdatedCaches: true`) | Prefixed precache storage; only cleans this app's outdated caches |
-| **Workbox Runtime Caches** | `badminton-match-coach-google-fonts-v1`, `badminton-match-coach-gstatic-fonts-v1`, `badminton-match-coach-locales-json-v2` (URL pattern scoped to `${basePath}locales/*.json`) | Unique cache names so `maxEntries` eviction never deletes other apps' files |
-
-**Rules for future changes:**
-- Always prefix new `localStorage`/`sessionStorage` keys with `badminton_match_coach_`.
-- Always prefix new Workbox `cacheName` values with `badminton-match-coach-` and scope same-origin `urlPattern` rules to this app's `basePath`.
-- Never use global clears such as `localStorage.clear()`, `sessionStorage.clear()`, `caches.delete()` on unprefixed names, `indexedDB.deleteDatabase()` on other names, or unregistering unrelated Service Workers.
-- Never place two different apps at the same subdirectory/scope.
+- **On-Demand Loading & Offline Caching**: Users can switch languages via the header language picker, load a custom language pack from any URL, import a local `.json` file, or download `en.json` as a translation template. Loaded packs are cached in `localStorage` (`_v2`) and via Workbox `locales-json-cache-v2` (`NetworkFirst`).
 
 ---
 

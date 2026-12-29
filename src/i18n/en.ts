@@ -6,8 +6,8 @@ export const en = {
     cancel: 'Cancel',
     swap: 'Swap',
     analyse: 'Analyse',
-    exportJson: 'Save Match',
-    json: 'Save',
+    exportJson: 'Export JSON',
+    json: 'JSON',
     singles: 'Singles',
     doubles: 'Doubles',
     side: 'Side',
@@ -20,21 +20,11 @@ export const en = {
     live: 'Live',
     splashSubtitle: 'Eyes-Free BWF Match Tracker & Tactical Analysis',
     tapToContinue: 'Tap anywhere to continue',
-    matchSavedTitle: 'Match saved',
-    matchSavedHint: 'Saved to your Downloads folder.',
-    copyFilename: 'Copy filename',
-    filenameCopied: 'Copied',
-    shareMatch: 'Share',
   },
   setup: {
     title: 'New Match Setup',
     subtitle:
       'Configure players, BWF scoring rules, and initial service boxes before stepping onto the court.',
-    activeSettingsTitle: 'Match Settings',
-    activeSettingsSubtitle: 'Edit match information, rules, and players.',
-    activeDisciplineNote:
-      'Singles/doubles format cannot be changed during an active match.',
-    saveSettings: 'Save Changes',
     matchInProgress: 'Match in Progress',
     resumeMatch: 'Resume Match',
     adjustAndResume: 'Adjust / Sync',
@@ -84,8 +74,6 @@ export const en = {
     rulesSummaryLine: 'Best of {totalGames} to {points} (max {cap}) · {intervals}',
     rulesIntervalsOn: 'BWF intervals ({midSec}s / {gameSec}s)',
     rulesIntervalsOff: 'Intervals OFF',
-    bwfSwitchOn: 'BWF ON',
-    bwfSwitchOff: 'OFF',
     gamesToWinLabel: 'Games to Win',
     bo1: '1 (Bo1)',
     bo3: '2 (Bo3)',
@@ -116,9 +104,6 @@ export const en = {
     receiver: 'Receiver',
     startMatchCta: 'Start Match on Court',
     recentMatchesTitle: 'Recent Logged Matches',
-    loadSavedMatchBtn: 'Load Saved Match',
-    noArchivedMatchesHint:
-      'No locally logged matches yet. Load an exported match file from your device.',
   },
   disciplines: {
     MS: { name: "Men's Singles" },
@@ -141,7 +126,6 @@ export const en = {
     redoShot: 'Redo shot',
     ghostShotAdded: '+{count} ghost shot',
     ghostShotsAdded: '+{count} ghost shots',
-    duplicateTapIgnored: 'Ignored duplicate tap',
   },
   engineEvents: {
     letCalled: 'Let called · Replay point',
@@ -167,12 +151,6 @@ export const en = {
     outcomePrefix: 'Outcome:',
     pointAwardedTo: 'Point awarded to',
     shotPlayedBy: 'Shot Played By',
-    faultCommittedBy: 'Fault Committed By',
-    faultExcludedNote: 'Fault: {player} cannot win the point',
-    nextServeLabel: 'Next serve:',
-    serverTag: 'S',
-    halfLeft: 'Left',
-    halfRight: 'Right',
     shotModifiers: 'Shot Modifiers (Optional)',
     backhand: 'Backhand',
     deception: 'Deception',
@@ -196,10 +174,7 @@ export const en = {
       cleaning: 'Court Cleaning',
       shuttle: 'Shuttle Change',
       video: 'Video Call Review',
-      endMatchConfirm: 'End Match?',
     },
-    endMatch: 'End Match',
-    endMatchConfirmPrompt: 'Are you sure you want to end this match? Your progress will be saved to the archive and you will return to new match setup.',
     analyseTitle: 'Analyse',
     analyseSubtitle: 'Shot map, placement & tactical breakdown',
     umpireCall: 'Umpire Call',
@@ -207,10 +182,8 @@ export const en = {
     shuttleChange: 'Shuttle Change',
     videoCall: 'Video Call',
     undoLastRally: 'Undo Last Rally',
-    setup: 'Settings',
+    setup: 'Setup',
     resumeCourt: 'Resume Court',
-    enterFullscreen: 'Fullscreen',
-    exitFullscreen: 'Exit Fullscreen',
     pauseDurationLabel: 'Pause Time',
     restRemainingLabel: 'Rest Remaining',
     restOverLabel: 'Rest Expired',
@@ -253,9 +226,6 @@ export const en = {
     },
     selectPlayerPrompt: 'Which player does this ruling concern?',
     playerRequiredTag: 'Select player',
-    faultPointTag: '+1 pt',
-    redCardPenaltyWarning:
-      'Selecting a player awards +1 point and the serve to the opposing side (the player continues playing).',
     endsMatchTag: 'Ends match',
     endsMatchWarning:
       'Selecting a player here immediately ends the match and awards the win to the opposing side.',
@@ -343,21 +313,6 @@ export const en = {
       streakBadge: '{winner}: +{count} in a row',
       concededBadge: '-{count} run',
     },
-    rallyLength: {
-      title: 'Points Won by Rally Length',
-      subtitle: 'Based on shots per scored rally (short, medium, long).',
-      empty: 'Log scored rallies with shots to see rally length statistics.',
-      shortLabel: 'Short',
-      shortRange: '1–4 shots',
-      mediumLabel: 'Medium',
-      mediumRange: '5–9 shots',
-      longLabel: 'Long',
-      longRange: '10+ shots',
-      totalBadge: '{count} pts',
-      longestLabel: 'Longest rally',
-      longestValue: '{shots} shots · G{game} ({scoreA}–{scoreB}) · {winner}',
-      longRallyBadge: '{count} shots',
-    },
     rallyList: {
       title: 'Rally Log & Statistics',
       countBadge: '{count} rallies',
@@ -434,26 +389,13 @@ export const en = {
   pwa: {
     installApp: 'Install App',
     installOnIOS: 'Install on iOS',
-    installGuideBtn: 'Install',
     iosGuideTitle: 'Install Badminton Match Coach PWA',
     iosStep1: '1. Tap the',
     iosStep1Bold: 'Share',
     iosStep1End: 'button in the Safari toolbar.',
     iosStep2: '2. Scroll down and tap',
     iosStep2Bold: 'Add to Home Screen',
-    iosStep2End: 'to hide Safari’s bottom buttons and track offline in full screen.',
-    iosBottomBarTip: 'Tip: To also lock iPhone’s bottom swipe bar during matches, enable Guided Access in iOS Settings → Accessibility.',
-    browserGuideTitle: 'Install in Your Browser',
-    browserGuideIntro:
-      'Install Badminton Match Coach to run full-screen offline and protect your saved matches.',
-    browserGuideChrome:
-      'Chrome / Edge (Android & Desktop): Open the menu (⋮) and choose "Install app" or "Add to Home screen".',
-    browserGuideSamsung:
-      'Samsung Internet: Tap the menu (≡) → "Add page to" → "Home screen".',
-    browserGuideFirefox:
-      'Firefox (Android): Open the menu (⋮) and choose "Install" or "Add to Home screen".',
-    browserGuideSafariMac:
-      'Safari (Mac): Choose File → "Add to Dock".',
+    iosStep2End: 'for full-screen offline court tracking.',
     offlineBadge: 'Offline Mode · Saved locally',
   },
   breakout: {
@@ -463,13 +405,7 @@ export const en = {
     descriptionMiddle: "inside {appName}'s built-in browser. For reliable match recording, please open this page in",
     descriptionBrowserIOS: 'Safari',
     descriptionBrowserAndroid: 'Chrome / your system browser',
-    browser: 'Browser',
-    inAppBrowser: 'In-App Browser',
     descriptionSuffix: 'and install it as a PWA.',
-    sharedMatchPreserved:
-      'Your shared match link is kept intact when you open in {browser} or copy the link.',
-    sharedMatchTooLongForIntent:
-      'This match link is too long for direct launch in Android. Copy the link below and paste it in {browser} to keep the entire match.',
     idbTitle: 'IndexedDB & Local Data:',
     idbDesc:
       'Data saved inside {appName} stays trapped in a temporary WebView and may be cleared when the app closes.',
@@ -489,8 +425,6 @@ export const en = {
     iosMetaStep2Pre: 'Choose',
     iosMetaStep2Bold: 'Open in External Browser / Safari',
     iosMetaStep2Post: ', then save to your Home Screen.',
-    iosGenericTip:
-      'Look for the ···, ⋮, or Safari compass icon in {appName} and choose "Open in Safari" / "Open in external browser".',
     androidStep1Pre: 'Tap',
     androidStep1Bold: 'Open in System Browser',
     androidStep1Mid: 'below, or tap',
@@ -502,9 +436,6 @@ export const en = {
     openInSystemBrowser: 'Open in System Browser',
     linkCopied: 'Link Copied — Paste in {browser}',
     copyLink: 'Copy Link to Open in {browser}',
-    copySharedMatchLink: 'Copy Link (with Match) for {browser}',
-    copiedManualHint:
-      'Could not copy automatically. Long-press the link below to copy it:',
     continueAnyway: 'Continue in {appName} anyway (temporary storage)',
   },
   languageModal: {
@@ -569,136 +500,6 @@ export const en = {
     logSidesSwapped: 'Sides swapped',
     logReceiversSwapped: 'Receivers swapped',
     logServerPart: '{player} serving',
-  },
-  loadMatchModal: {
-    title: 'Load Saved Match',
-    subtitle: 'Import an encrypted & compressed Badminton Match Coach file.',
-    currentPathLabel: 'Current path / folder',
-    pathCustomFallback: 'Custom folder',
-    folders: {
-      downloads: 'Downloads',
-      documents: 'Documents',
-      desktop: 'Desktop',
-    },
-    changePathBtn: 'Change path',
-    pickFileCta: 'Choose File from Device',
-    loadingFile: 'Decrypting & loading...',
-    encryptedHint: 'Supports encrypted .BMCMatch exports and legacy JSON files.',
-    changePathTitle: 'Change Folder / File Path',
-    resetToDownloads: 'Reset to Downloads',
-    quickFolderPresets: 'Quick folder start location',
-    pickCustomFolderBtn: 'Select Folder on Device...',
-    browseAnyFolderMobileBtn: 'Browse Any Folder on Mobile',
-    filesInFolderTitle: 'Files in "{folder}"',
-    refreshFolder: 'Refresh',
-    grantFolderPermission: 'Grant read access to this folder',
-    noFilesInFolder: 'No .BMCMatch, .bmc, or .json match files found in this folder.',
-    mobilePathGuide:
-      'If your file is not in Downloads: on iPhone tap "Browse" in the Files picker; on Android tap the menu icon (☰) or Back to choose Documents, Internal Storage, or Cloud Drive.',
-    errors: {
-      invalid_format: 'Unrecognized file format. Choose a valid Badminton Match Coach export.',
-      decryption_failed: 'Could not decrypt this file. It may be corrupted or not exported by this app.',
-      corrupt_data: 'The match data inside this file appears incomplete or damaged.',
-    },
-    loadedSuccessBadge: 'Loaded & saved to archive',
-    replaceActiveWarning:
-      'You currently have an unfinished match in progress. Loading this match onto the court will replace it.',
-    confirmReplaceActive: 'Replace & Continue',
-    analyseLoadedBtn: 'Analyse Match',
-    resumeLoadedBtn: 'Resume on Court',
-  },
-  helpModal: {
-    buttonLabel: 'Help',
-    title: 'Quick Guide',
-    subtitle: 'A simple overview of how to set up and track a match.',
-    gotIt: 'Got it',
-    tip: 'Your match is saved automatically on this device and works offline.',
-    disclaimer: 'Disclaimer: Match data is stored locally on your device and remains entirely yours. The app is provided as a scoring and analysis aid without formal warranty.',
-    copyright: 'Copyright © 2026 Bo-Göran Luttrén (Applies to the App only)',
-    sections: {
-      setup: {
-        title: '1. Before the Match',
-        items: [
-          'Choose discipline (MS, WS, MD, WD, XD), age category, BWF rules, and player names.',
-          'Set who serves first and starting court ends in Toss & Starting Lineup, then start the match.',
-          'Use Load Saved Match to open a previously exported .BMCMatch or .json file.',
-        ],
-      },
-      court: {
-        title: '2. On the Court (Gestures)',
-        items: {
-          tap: {
-            label: 'Quick tap',
-            desc: 'Log each shot where it is played. If you miss a shot, ghost shots are filled in automatically.',
-          },
-          drag: {
-            label: 'Hold & drag',
-            desc: 'Hold and drag the last shot tap to adjust position, choose IN/OUT/LET/FAULT, and select the finishing shot type.',
-          },
-          holdPause: {
-            label: 'Hold between rallies',
-            desc: 'Long-press on the court before the next serve to open the Pause Menu.',
-          },
-          swipeLeft: {
-            label: 'Swipe left',
-            desc: 'Undo the last shot, or reopen the previous completed rally.',
-          },
-          swipeRight: {
-            label: 'Swipe right',
-            desc: 'Redo a shot you just undid.',
-          },
-        },
-      },
-      result: {
-        title: '3. Finishing a Rally',
-        items: [
-          'Pick IN, OUT, FAULT, or LET. For IN, OUT, or FAULT, confirm the finishing shot and player (LET replays immediately).',
-          'You can optionally mark Backhand or Deception before confirming.',
-          'Score, server, and service box update automatically. When BWF intervals are enabled, the Pause Menu opens and ends switch automatically.',
-        ],
-      },
-      pause: {
-        title: '4. Pause Menu & Analysis',
-        items: [
-          'Track rest countdowns and match time, and log court cleaning, shuttle changes, other pauses, umpire calls, or video calls.',
-          'Use Adjust Score, Ends & Server if you need to fix the score, swap ends, or change the next server.',
-          'Open Analyse for the placement map, finishing shot distribution, score flow & heat graph, and rally history with replay. Use Save Match to export a backup (.BMCMatch).',
-        ],
-      },
-      shareApp: {
-        title: '5. Share the App',
-        desc: 'Let another coach or player scan this QR code to open the app on their phone.',
-        shareText: 'Open Badminton Match Coach on your phone:',
-      },
-    },
-  },
-  shareModal: {
-    title: 'Share Match',
-    subtitle: 'Send this link so anyone can open the match directly in the app.',
-    linkLabel: 'Shareable link',
-    sizeInfo: 'Length: {chars} characters (~{kb} KB)',
-    copyLinkBtn: 'Copy link',
-    copiedBtn: 'Copied!',
-    nativeShareBtn: 'Share via device',
-    privacyNote:
-      'The entire match is compressed and encrypted inside the link after # — no server storage is needed.',
-    longLinkWarning:
-      'This match is large, so the link is long. Some chat apps or SMS may cut it off. If the link fails to open, use Save Match (.BMCMatch) instead.',
-    saveFileFallbackBtn: 'Save Match (.BMCMatch)',
-    incomingTitle: 'Shared Match Received',
-    incomingBadge: 'Saved to your archive',
-    incomingFinishedNote: 'This match is finished and ready to analyse.',
-    incomingUnfinishedNote:
-      'This match is still in progress. You can analyse it or continue tracking on court.',
-    replaceActiveWarning:
-      'You currently have an unfinished match on court. Continuing this shared match on court will replace it.',
-    analyseBtn: 'Analyse Match',
-    resumeBtn: 'Continue on Court',
-    confirmReplaceBtn: 'Replace & Continue',
-    errorTitle: 'Could Not Open Shared Match',
-    errorBody:
-      'The share link appears incomplete or damaged (for example, shortened by a messaging app). Ask the sender to send the .BMCMatch file instead.',
-    shareText: 'Open this badminton match in Match Coach: {match}',
   },
 } as const;
 

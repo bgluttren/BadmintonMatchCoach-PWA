@@ -10,7 +10,6 @@ import {
   MatchSnapshot,
   MatchState,
   PauseEvent,
-  PauseSyncMeta,
   PendingInterval,
   Player,
   RallyOutcome,
@@ -20,7 +19,6 @@ import {
   ShotType,
   Side,
 } from '../types/match';
-import { formatPauseEventMetaEnglish } from './pauseEventText';
 
 export interface DisciplineInfo {
   code: MatchDiscipline;
@@ -424,10 +422,6 @@ function inferPlayerForShot(
   return { playerId: boxes[box], side };
 }
 
-const NET_GUARD_MARGIN = 28;
-const GHOST_FILL_GAP_MS = 3000;
-const ACCIDENTAL_SAME_SIDE_NET_DISTANCE = SHORT_SERVICE_FROM_NET; // 198cm (behind short service line)
-
 /**
  * Clamps and mirrors an out-of-side tap onto the expected court half with clean court margin.
  */
@@ -437,13 +431,14 @@ function guardRailCoordinate(
   expectedHalf: CourtHalf,
   matchClass: 'singles' | 'doubles'
 ): { x: number; y: number; wasCorrected: boolean } {
+  const netMargin = 28;
   const minY = matchClass === 'singles' ? SINGLES_TOP_Y + 18 : 22;
   const maxY = matchClass === 'singles' ? SINGLES_BOTTOM_Y - 18 : COURT_WIDTH - 22;
 
   const isOnExpectedSide =
     expectedHalf === 'left'
-      ? rawX <= NET_X - NET_GUARD_MARGIN
-      : rawX >= NET_X + NET_GUARD_MARGIN;
+      ? rawX <= NET_X - netMargin
+      : rawX >= NET_X + netMargin;
 
   let x = rawX;
   let y = rawY;
@@ -454,36 +449,14 @@ function guardRailCoordinate(
     // Mirror across the net
     x = COURT_LENGTH - rawX;
     if (expectedHalf === 'left') {
-      x = Math.max(45, Math.min(NET_X - NET_GUARD_MARGIN, x));
+      x = Math.max(45, Math.min(NET_X - netMargin, x));
     } else {
-      x = Math.min(COURT_LENGTH - 45, Math.max(NET_X + NET_GUARD_MARGIN, x));
+      x = Math.min(COURT_LENGTH - 45, Math.max(NET_X + netMargin, x));
     }
     y = Math.max(minY, Math.min(maxY, rawY));
   }
 
   return { x, y, wasCorrected };
-}
-
-const SERVICE_BOX_SNAP_DISTANCE = 150;
-
-function snapToServiceBoxIfNear(
-  x: number,
-  y: number,
-  rect: { x: number; y: number; width: number; height: number }
-): { x: number; y: number; wasSnapped: boolean } {
-  const snappedX = Math.max(rect.x, Math.min(rect.x + rect.width, x));
-  const snappedY = Math.max(rect.y, Math.min(rect.y + rect.height, y));
-  const distance = Math.hypot(x - snappedX, y - snappedY);
-
-  if (distance > SERVICE_BOX_SNAP_DISTANCE) {
-    return { x, y, wasSnapped: false };
-  }
-
-  return {
-    x: snappedX,
-    y: snappedY,
-    wasSnapped: distance > 0,
-  };
 }
 
 /**
@@ -504,31 +477,10 @@ function randomCourtPosition(
   return { x: Math.round(x), y: Math.round(y) };
 }
 
-function shouldIgnoreAccidentalSameSideTap(
-  prevShot: ShotRecord,
-  rawX: number,
-  expectedHalf: CourtHalf,
-  dt: number
-): boolean {
-  if (dt > GHOST_FILL_GAP_MS) return false;
-  if (prevShot.isGhost) return false;
-
-  const prevIsClearlyOnSide =
-    prevShot.courtHalf === 'left'
-      ? prevShot.x <= NET_X - NET_GUARD_MARGIN
-      : prevShot.x >= NET_X + NET_GUARD_MARGIN;
-  if (!prevIsClearlyOnSide) return false;
-
-  return expectedHalf === 'right'
-    ? rawX < NET_X - ACCIDENTAL_SAME_SIDE_NET_DISTANCE
-    : rawX > NET_X + ACCIDENTAL_SAME_SIDE_NET_DISTANCE;
-}
-
 export interface TapShotResult {
   addedShots: ShotRecord[];
   ghostCount: number;
   autoCorrected: boolean;
-  ignored: boolean;
 }
 
 export interface BuildTapOptions {
@@ -537,7 +489,7 @@ export interface BuildTapOptions {
 
 /**
  * Core Eyes-Free Shot Registration (Steps 1–4):
- * - Shot #1: Serve on serving half; taps near the active service box snap to its nearest line.
+ * - Shot #1: Serve on serving half (auto-corrected if tapped on wrong side).
  * - Normal cadence (<= 3000ms): Alternates halves, applies Smart Guardrail if tapped on wrong half.
  * - Gap > 3000ms: Fills gap with ghost shots (~1 per 1.2s), adjusting count (+1/-1) so the resumed
  *   manual tap aligns naturally with the alternating half sequence!
@@ -556,14 +508,9 @@ export function buildTapShots(
 
   // Step 1: Serve (first shot)
   if (currentShots.length === 0) {
-    const snapped = snapToServiceBoxIfNear(
+    const guarded = guardRailCoordinate(
       rawX,
       rawY,
-      serviceInfo.serverRect
-    );
-    const guarded = guardRailCoordinate(
-      snapped.x,
-      snapped.y,
       serviceInfo.servingHalf,
       state.config.matchClass
     );
@@ -576,15 +523,14 @@ export function buildTapShots(
       x: Math.round(guarded.x),
       y: Math.round(guarded.y),
       timestamp: now,
-      isAutoCorrected: guarded.wasCorrected || snapped.wasSnapped,
+      isAutoCorrected: guarded.wasCorrected,
       isGhost: false,
       actionGroupId,
     };
     return {
       addedShots: [serveShot],
       ghostCount: 0,
-      autoCorrected: guarded.wasCorrected || snapped.wasSnapped,
-      ignored: false,
+      autoCorrected: guarded.wasCorrected,
     };
   }
 
@@ -592,7 +538,7 @@ export function buildTapShots(
   const dt = now - prevShot.timestamp;
 
   // Step 3: Ghost Shots on interruption (> 3 seconds), skipped during undo position corrections
-  if (!options?.disableGhostFill && dt > GHOST_FILL_GAP_MS) {
+  if (!options?.disableGhostFill && dt > 3000) {
     const resumedHalf: CourtHalf = rawX < NET_X ? 'left' : 'right';
     let ghostCount = Math.max(1, Math.round(dt / 1200) - 1);
 
@@ -673,22 +619,11 @@ export function buildTapShots(
       addedShots,
       ghostCount,
       autoCorrected: false,
-      ignored: false,
     };
   }
 
-  // Step 2 & 4: Normal rhythm (<= 3000ms)
+  // Step 2 & 4: Normal rhythm (<= 3000ms) with Smart Guardrail
   const expectedHalf = oppositeHalf(prevShot.courtHalf);
-
-  // Ignore accidental taps far from the net on the same side as a clear previous shot
-  if (shouldIgnoreAccidentalSameSideTap(prevShot, rawX, expectedHalf, dt)) {
-    return {
-      addedShots: [],
-      ghostCount: 0,
-      autoCorrected: false,
-      ignored: true,
-    };
-  }
   const guarded = guardRailCoordinate(
     rawX,
     rawY,
@@ -722,7 +657,6 @@ export function buildTapShots(
     addedShots: [nextShot],
     ghostCount: 0,
     autoCorrected: guarded.wasCorrected,
-    ignored: false,
   };
 }
 
@@ -800,18 +734,8 @@ export function applyRallyOutcome(
   const lastTime =
     finalizedShots[finalizedShots.length - 1]?.timestamp ?? firstTime;
 
-  let resolvedWinningSide: Side | null = winningSide;
-  if (outcome === 'FAULT' && finishingPlayerId) {
-    const faultPlayer = state.config.players.find(
-      (p) => p.id === finishingPlayerId
-    );
-    if (faultPlayer) {
-      resolvedWinningSide = oppositeSide(faultPlayer.side);
-    }
-  }
-
   // LET: Reset rally without changing score or positions
-  if (outcome === 'LET' || !resolvedWinningSide) {
+  if (outcome === 'LET' || !winningSide) {
     const letRally: RallyRecord = {
       id: `rally_${Date.now()}`,
       rallyNumber: state.rallies.length + 1,
@@ -840,8 +764,8 @@ export function applyRallyOutcome(
   }
 
   const prevSnapshot = takeSnapshot(state);
-  const nextScoreA = state.scoreA + (resolvedWinningSide === 'A' ? 1 : 0);
-  const nextScoreB = state.scoreB + (resolvedWinningSide === 'B' ? 1 : 0);
+  const nextScoreA = state.scoreA + (winningSide === 'A' ? 1 : 0);
+  const nextScoreB = state.scoreB + (winningSide === 'B' ? 1 : 0);
 
   const rallyRecord: RallyRecord = {
     id: `rally_${Date.now()}`,
@@ -858,7 +782,7 @@ export function applyRallyOutcome(
     isBackhand,
     isDeception,
     finishingPlayerId,
-    winningSide: resolvedWinningSide,
+    winningSide,
     durationMs: Math.max(0, lastTime - firstTime),
     timestamp: Date.now(),
   };
@@ -870,13 +794,13 @@ export function applyRallyOutcome(
   let nextServerId = state.currentServerId;
 
   if (state.config.matchClass === 'singles') {
-    nextServingSide = resolvedWinningSide;
+    nextServingSide = winningSide;
     const serverPlayer = state.config.players.find(
       (p) => p.side === nextServingSide
     );
     nextServerId = serverPlayer?.id ?? '';
   } else {
-    if (resolvedWinningSide === state.servingSide) {
+    if (winningSide === state.servingSide) {
       // Serving side won: ONLY serving team swaps right/left boxes, same player keeps serving
       if (state.servingSide === 'A') {
         nextTeamABoxes = {
@@ -894,7 +818,7 @@ export function applyRallyOutcome(
     } else {
       // Receiving side won (Service Over): NO ONE swaps boxes!
       // Player standing in parity box of new serving side's new score becomes server
-      nextServingSide = resolvedWinningSide;
+      nextServingSide = winningSide;
       const newServingScore = nextServingSide === 'A' ? nextScoreA : nextScoreB;
       const boxNeeded: ServiceBox =
         newServingScore % 2 === 0 ? 'right' : 'left';
@@ -1069,7 +993,6 @@ export interface ManualSyncParams {
   teamABoxes: { right: string; left: string };
   teamBBoxes: { right: string; left: string };
   detailSummary: string;
-  syncMeta?: PauseSyncMeta;
   note?: string;
   toastTypeLabel?: string;
 }
@@ -1146,20 +1069,13 @@ export function applyManualMatchSync(
 
   const afterRallyNumber =
     state.rallies[state.rallies.length - 1]?.rallyNumber ?? 0;
+  const toastType = params.toastTypeLabel ?? 'Sync';
   const sidesSwapped = params.sideMapping.left !== state.sideMapping.left;
-  const syncEventId = `sync_${Date.now()}`;
-  const syncMetaObj = params.syncMeta
-    ? ({ kind: 'sync', sync: params.syncMeta } as const)
-    : undefined;
-  const canonicalDetail = syncMetaObj
-    ? formatPauseEventMetaEnglish(syncMetaObj)
-    : params.detailSummary;
   const syncEvent: PauseEvent = {
-    id: syncEventId,
+    id: `sync_${Date.now()}`,
     type: 'Sync',
     reasons: ['Sync'],
-    detail: canonicalDetail,
-    meta: syncMetaObj,
+    detail: params.detailSummary,
     note: params.note?.trim() || undefined,
     changeOfEnds: sidesSwapped || undefined,
     gameNumber: clampedGame,
@@ -1189,10 +1105,10 @@ export function applyManualMatchSync(
     matchWinner,
     pendingInterval: null,
     pauseEvents: [...state.pauseEvents, syncEvent],
-    lastEndsSwitchMessage: `Sync: ${canonicalDetail}`,
+    lastEndsSwitchMessage: `${toastType}: ${params.detailSummary}`,
     lastEvent: {
       key: 'engineEvents.pauseEventToast',
-      params: { pauseEventId: syncEventId },
+      params: { type: toastType, detail: params.detailSummary },
     },
   };
 }

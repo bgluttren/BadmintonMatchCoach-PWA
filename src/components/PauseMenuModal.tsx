@@ -10,14 +10,10 @@ import {
   Flag,
   Gavel,
   HeartPulse,
-  HelpCircle,
-  Maximize2,
-  Minimize2,
+  Home,
   MoreHorizontal,
   Play,
   RefreshCw,
-  Settings,
-  Share2,
   ShieldAlert,
   Sparkles,
   Timer,
@@ -26,35 +22,34 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import { isFullscreenSupported } from '../utils/fullscreen';
 import {
   MatchState,
   MatchTerminationReason,
-  PauseEventMeta,
   PauseEventType,
   PauseReason,
   Player,
   Side,
-  UmpireRulingId,
 } from '../types/match';
-import {
-  getActiveServiceInfo,
-  getMatchCategoryDisplay,
-} from '../utils/bwfEngine';
-import { formatPauseEventMetaEnglish } from '../utils/pauseEventText';
+import { getMatchCategoryDisplay } from '../utils/bwfEngine';
 import {
   exportMatchAsJSON,
   PauseDraftState,
   PauseSubView,
 } from '../utils/storage';
-import { HelpModal } from './HelpModal';
-import { LanguageModal } from './LanguageModal';
-import { requestShareMatch } from '../utils/shareMatch';
+
+type UmpireRulingId =
+  | 'serviceFault'
+  | 'lineOverrule'
+  | 'yellowCard'
+  | 'redCard'
+  | 'blackCard'
+  | 'medical'
+  | 'walkover'
+  | 'general';
 
 interface UmpireRulingDef {
   id: UmpireRulingId;
   requiresPlayer: boolean;
-  awardsFaultPoint?: boolean;
   endsMatchReason?: MatchTerminationReason;
   tone: 'amber' | 'yellow' | 'red' | 'black' | 'sky' | 'orange';
 }
@@ -63,12 +58,7 @@ const UMPIRE_RULING_DEFS: UmpireRulingDef[] = [
   { id: 'serviceFault', requiresPlayer: false, tone: 'amber' },
   { id: 'lineOverrule', requiresPlayer: false, tone: 'amber' },
   { id: 'yellowCard', requiresPlayer: true, tone: 'yellow' },
-  {
-    id: 'redCard',
-    requiresPlayer: true,
-    awardsFaultPoint: true,
-    tone: 'red',
-  },
+  { id: 'redCard', requiresPlayer: true, tone: 'red' },
   {
     id: 'blackCard',
     requiresPlayer: true,
@@ -99,7 +89,6 @@ interface PauseMenuModalProps {
     durationMs?: number,
     options?: {
       reasons?: PauseReason[];
-      meta?: PauseEventMeta;
       note?: string;
       toastTypeLabel?: string;
       incrementShuttle?: boolean;
@@ -107,7 +96,6 @@ interface PauseMenuModalProps {
       changeOfEnds?: boolean;
       playerId?: string;
       playerName?: string;
-      faultPenalty?: boolean;
       terminateMatch?: {
         reason: MatchTerminationReason;
         playerId: string;
@@ -117,10 +105,7 @@ interface PauseMenuModalProps {
     }
   ) => void;
   onIncrementShuttle: () => void;
-  onOpenSettings: () => void;
   onEndMatchToSetup: () => void;
-  isFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
 }
 
 export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
@@ -132,10 +117,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onOpenAnalyse,
   onOpenRestartSync,
   onLogPauseEvent,
-  onOpenSettings,
   onEndMatchToSetup,
-  isFullscreen = false,
-  onToggleFullscreen,
 }) => {
   const { t, tList } = useI18n();
   const activeDraft: PauseDraftState = draft ?? {
@@ -165,8 +147,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   } = activeDraft;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [isLangOpen, setIsLangOpen] = useState(false);
   const [selectedUmpireRuling, setSelectedUmpireRuling] =
     useState<UmpireRulingDef | null>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
@@ -186,8 +166,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       suppressClickRef.current = false;
       hasVibratedOvertimeRef.current = false;
       setSelectedUmpireRuling(null);
-      setIsHelpOpen(false);
-      setIsLangOpen(false);
       return;
     }
     hasVibratedOvertimeRef.current = false;
@@ -228,7 +206,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   }, [onClose, selectedUmpireRuling, setSubView, subView]);
 
   useEffect(() => {
-    if (!isOpen || isHelpOpen || isLangOpen) return;
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -237,7 +215,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSwipeBackAction, isHelpOpen, isLangOpen, isOpen]);
+  }, [handleSwipeBackAction, isOpen]);
 
   const updateDraft = (patch: Partial<PauseDraftState>) => {
     onDraftChange({
@@ -307,6 +285,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const getLocalizedReasonLabel = (reason: PauseReason): string => {
+    return t(`analyseModal.rallyList.pauseReasons.${reason}`);
+  };
+
   const buildSelectedReasons = (extra?: PauseReason): PauseReason[] => {
     const reasons: PauseReason[] = [];
     if (extra) reasons.push(extra);
@@ -330,63 +312,43 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     const type: PauseEventType =
       reasons.length > 1 ? 'Combined' : reasons[0];
     const trimmedNote = otherNote.trim();
+    const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
     const didChangeEnds = selectedInterval && intervalChangeOfEnds;
-
-    let meta: PauseEventMeta;
-    if (reasons.length === 1 && reasons[0] === 'Interval') {
-      meta = {
-        kind: 'interval',
-        intervalKind:
-          intervalKind === 'between_games' ? 'between_games' : 'mid_game',
-        gameNumber:
-          intervalGameNumber ??
-          (intervalKind === 'between_games'
-            ? Math.max(1, matchState.currentGame - 1)
-            : matchState.currentGame),
-        nextGameNumber:
-          intervalKind === 'between_games'
-            ? (intervalNextGameNumber ?? matchState.currentGame)
-            : undefined,
-        points:
-          intervalKind === 'between_games'
-            ? undefined
-            : (intervalPoints ??
-              Math.ceil(matchState.config.rules.pointsPerGame / 2)),
-        seconds: pauseSeconds,
-        changeOfEnds: didChangeEnds || undefined,
-      };
-    } else if (reasons.length === 1 && reasons[0] === 'Other') {
-      meta = {
-        kind: 'other',
-        seconds: pauseSeconds,
-      };
-    } else if (reasons.length === 1 && reasons[0] === 'Shuttle Change') {
-      meta = {
-        kind: 'shuttle',
-        shuttleNumber: matchState.shuttlesUsed + 1,
-      };
-    } else if (reasons.length === 1 && reasons[0] === 'Cleaning') {
-      meta = {
-        kind: 'cleaning',
-        seconds: pauseSeconds,
-      };
-    } else {
-      meta = {
-        kind: 'combined',
-        reasons,
-        seconds: pauseSeconds,
-        changeOfEnds: didChangeEnds || undefined,
-      };
-    }
-
-    const detail = formatPauseEventMetaEnglish(meta, {
-      note: trimmedNote || undefined,
-    });
+    const baseDetail =
+      reasons.length === 1 && reasons[0] === 'Interval'
+        ? intervalKind === 'between_games'
+          ? t('pauseModal.betweenGameIntervalLogDetail', {
+              game: intervalGameNumber ?? Math.max(1, matchState.currentGame - 1),
+              nextGame: intervalNextGameNumber ?? matchState.currentGame,
+              seconds: pauseSeconds,
+            })
+          : t('pauseModal.midGameIntervalLogDetail', {
+              points:
+                intervalPoints ??
+                Math.ceil(matchState.config.rules.pointsPerGame / 2),
+              seconds: pauseSeconds,
+            })
+        : reasons.length === 1 && reasons[0] === 'Other'
+          ? trimmedNote || t('pauseModal.otherLogDetail', { seconds: pauseSeconds })
+          : reasons.length === 1 && reasons[0] === 'Shuttle Change'
+            ? t('pauseModal.shuttleLogDetail', {
+                count: matchState.shuttlesUsed + 1,
+              })
+            : reasons.length === 1 && reasons[0] === 'Cleaning'
+              ? t('pauseModal.cleaningLogDetail', { seconds: pauseSeconds })
+              : t('pauseModal.combinedLogDetail', {
+                  reasons: reasonLabels,
+                  seconds: pauseSeconds,
+                });
+    const detail = didChangeEnds
+      ? `${baseDetail} · ${t('analyseModal.rallyList.endsSwitchBadge')}`
+      : baseDetail;
 
     onLogPauseEvent(type, detail, pauseDurationMs, {
       reasons,
-      meta,
       note: trimmedNote || undefined,
+      toastTypeLabel:
+        reasons.length > 1 ? reasonLabels : getLocalizedReasonLabel(reasons[0]),
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
       changeOfEnds: didChangeEnds,
@@ -395,12 +357,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
 
   const handleSpecialSubViewLog = (
     primaryReason: 'Umpire Call' | 'Video Call',
+    primaryDetail: string,
     extra?: {
-      rulingId?: UmpireRulingId;
-      videoVerdictIndex?: number;
-      videoSeconds?: number;
       player?: Player;
-      awardsFaultPoint?: boolean;
       endsMatchReason?: MatchTerminationReason;
     }
   ) => {
@@ -408,56 +367,21 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
     const type: PauseEventType =
       reasons.length > 1 ? 'Combined' : primaryReason;
     const trimmedNote = otherNote.trim();
+    const reasonLabels = reasons.map(getLocalizedReasonLabel).join(' + ');
     const didChangeEnds = selectedInterval && intervalChangeOfEnds;
-    const hasFaultPenalty = Boolean(extra?.awardsFaultPoint && extra.player);
 
-    let meta: PauseEventMeta;
-    if (reasons.length > 1) {
-      meta = {
-        kind: 'combined',
-        reasons,
-        seconds: extra?.videoSeconds ?? pauseSeconds,
-        changeOfEnds: didChangeEnds || undefined,
-        rulingId: extra?.rulingId,
-        videoVerdictIndex: extra?.videoVerdictIndex,
-        playerId: extra?.player?.id,
-        playerName: extra?.player?.name,
-        faultPenalty: hasFaultPenalty || undefined,
-      };
-    } else if (primaryReason === 'Umpire Call') {
-      meta = {
-        kind: 'umpire',
-        rulingId: extra?.rulingId ?? 'general',
-        playerId: extra?.player?.id,
-        playerName: extra?.player?.name,
-        faultPenalty: hasFaultPenalty || undefined,
-        changeOfEnds: didChangeEnds || undefined,
-      };
-    } else {
-      meta = {
-        kind: 'video',
-        verdictIndex: extra?.videoVerdictIndex ?? 0,
-        seconds: extra?.videoSeconds ?? videoSeconds,
-        changeOfEnds: didChangeEnds || undefined,
-      };
-    }
-
-    const detail = formatPauseEventMetaEnglish(meta, {
-      note: trimmedNote || undefined,
-      fallbackPlayerId: extra?.player?.id,
-      fallbackPlayerName: extra?.player?.name,
-    });
-
-    onLogPauseEvent(type, detail, pauseDurationMs, {
+    onLogPauseEvent(type, primaryDetail, pauseDurationMs, {
       reasons,
-      meta,
       note: trimmedNote || undefined,
+      toastTypeLabel:
+        reasons.length > 1
+          ? reasonLabels
+          : getLocalizedReasonLabel(primaryReason),
       incrementShuttle: selectedShuttleChange,
       closePauseMenu: true,
       changeOfEnds: didChangeEnds,
       playerId: extra?.player?.id,
       playerName: extra?.player?.name,
-      faultPenalty: hasFaultPenalty,
       terminateMatch:
         extra?.endsMatchReason && extra.player
           ? {
@@ -612,25 +536,14 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               {t(`pauseModal.titles.${subView}`)}
             </h2>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsHelpOpen(true)}
-              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-emerald-800/70 bg-[#061814] text-emerald-300 transition-colors hover:border-emerald-500/60 hover:bg-emerald-950 hover:text-emerald-200"
-              aria-label={t('helpModal.buttonLabel')}
-              title={t('helpModal.buttonLabel')}
-            >
-              <HelpCircle className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={subView === 'menu' ? handleResumeAndLog : onClose}
-              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 hover:bg-emerald-900"
-              aria-label={t('pauseModal.resumeCourt')}
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={subView === 'menu' ? handleResumeAndLog : onClose}
+            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl bg-emerald-950 text-emerald-200 hover:bg-emerald-900"
+            aria-label={t('pauseModal.resumeCourt')}
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Scrollable Middle Content */}
@@ -949,67 +862,25 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <ChevronRight className="h-4 w-4 text-emerald-300/75 shrink-0" />
               </button>
 
-              {/* End Match Button */}
-              <button
-                type="button"
-                onClick={() => setSubView('endMatchConfirm')}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-200 hover:bg-rose-500/20 transition-colors"
-              >
-                <AlertTriangle className="h-4 w-4" />
-                {t('pauseModal.endMatch')}
-              </button>
-
-              {/* Utility Row + Fullscreen Toggle + Discrete Export JSON */}
+              {/* Utility Row + Discrete Export JSON */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/70 pt-2">
                 <button
                   type="button"
-                  onClick={onOpenSettings}
+                  onClick={onEndMatchToSetup}
                   className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-800/70 px-3 text-xs font-medium text-emerald-100/80 hover:bg-emerald-950"
                 >
-                  <Settings className="h-3.5 w-3.5" />
+                  <Home className="h-3.5 w-3.5" />
                   {t('pauseModal.setup')}
                 </button>
 
-                <div className="flex items-center gap-1.5">
-                  {isFullscreenSupported() && onToggleFullscreen && (
-                    <button
-                      type="button"
-                      onClick={onToggleFullscreen}
-                      className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
-                        isFullscreen
-                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                          : 'border-emerald-800/70 text-emerald-100/80 hover:bg-emerald-950'
-                      }`}
-                    >
-                      {isFullscreen ? (
-                        <Minimize2 className="h-3.5 w-3.5" />
-                      ) : (
-                        <Maximize2 className="h-3.5 w-3.5" />
-                      )}
-                      {isFullscreen
-                        ? t('pauseModal.exitFullscreen')
-                        : t('pauseModal.enterFullscreen')}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => requestShareMatch(matchState)}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
-                  >
-                    <Share2 className="h-3.5 w-3.5" />
-                    {t('common.shareMatch')}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => exportMatchAsJSON(matchState)}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {t('common.exportJson')}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => exportMatchAsJSON(matchState)}
+                  className="flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-emerald-300/85 hover:bg-emerald-950 hover:text-emerald-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t('common.exportJson')}
+                </button>
               </div>
             </div>
           )}
@@ -1031,17 +902,13 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                         if (ruling.requiresPlayer) {
                           setSelectedUmpireRuling(ruling);
                         } else {
-                          handleSpecialSubViewLog('Umpire Call', {
-                            rulingId: ruling.id,
-                          });
+                          handleSpecialSubViewLog('Umpire Call', label);
                         }
                       }}
                       className={`flex min-h-[42px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3.5 py-2 text-left text-xs font-semibold text-white transition-colors sm:text-sm ${
                         ruling.endsMatchReason
                           ? 'border-rose-500/45 hover:border-rose-400'
-                          : ruling.awardsFaultPoint
-                            ? 'border-amber-500/45 hover:border-amber-400'
-                            : 'border-emerald-800/70 hover:border-amber-400/60'
+                          : 'border-emerald-800/70 hover:border-amber-400/60'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -1049,11 +916,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                         <span>{label}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5">
-                        {ruling.awardsFaultPoint && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
-                            {t('pauseModal.faultPointTag')}
-                          </span>
-                        )}
                         {ruling.endsMatchReason && (
                           <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
                             {t('pauseModal.endsMatchTag')}
@@ -1081,13 +943,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <span>{getRulingLabel(selectedUmpireRuling.id)}</span>
               </div>
 
-              {selectedUmpireRuling.awardsFaultPoint && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-[11px] font-medium text-amber-100">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                  <span>{t('pauseModal.redCardPenaltyWarning')}</span>
-                </div>
-              )}
-
               {selectedUmpireRuling.endsMatchReason && (
                 <div className="flex items-start gap-2 rounded-xl border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-[11px] font-medium text-rose-100">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
@@ -1100,106 +955,74 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               </p>
 
               <div className="space-y-2">
-                {(() => {
-                  const serviceInfo = getActiveServiceInfo(matchState);
-                  const orderedSides: Side[] = [
-                    matchState.sideMapping.left,
-                    matchState.sideMapping.right,
-                  ];
-                  return orderedSides.map((side, idx) => {
-                    const sidePlayers = matchState.config.players.filter(
-                      (p) => p.side === side
-                    );
-                    if (sidePlayers.length === 0) return null;
-                    const sideLabel =
-                      side === 'A' ? t('setup.sideA') : t('setup.sideB');
-                    const isServingSide = side === serviceInfo.servingSide;
+                {(['A', 'B'] as Side[]).map((side) => {
+                  const sidePlayers = matchState.config.players.filter(
+                    (p) => p.side === side
+                  );
+                  if (sidePlayers.length === 0) return null;
+                  const sideLabel =
+                    side === 'A' ? t('setup.sideA') : t('setup.sideB');
 
-                    return (
-                      <div key={side} className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div
-                            className={`text-[10px] font-bold uppercase tracking-wider ${
-                              isServingSide
-                                ? 'text-amber-300'
-                                : side === 'A'
-                                  ? 'text-emerald-300'
-                                  : 'text-emerald-100/70'
+                  return (
+                    <div key={side} className="space-y-1.5">
+                      <div
+                        className={`text-[10px] font-bold uppercase tracking-wider ${
+                          side === 'A' ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {sideLabel}
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {sidePlayers.map((player) => (
+                          <button
+                            key={player.id}
+                            type="button"
+                            onClick={() => {
+                              const rulingLabel = getRulingLabel(
+                                selectedUmpireRuling.id
+                              );
+                              handleSpecialSubViewLog(
+                                'Umpire Call',
+                                t('pauseModal.rulingForPlayerDetail', {
+                                  ruling: rulingLabel,
+                                  player: player.name,
+                                }),
+                                {
+                                  player,
+                                  endsMatchReason:
+                                    selectedUmpireRuling.endsMatchReason,
+                                }
+                              );
+                            }}
+                            className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3 py-2 text-left transition-colors ${
+                              side === 'A'
+                                ? 'border-emerald-700/70 hover:border-emerald-400'
+                                : 'border-amber-700/60 hover:border-amber-400'
                             }`}
                           >
-                            {sideLabel} ·{' '}
-                            {idx === 0
-                              ? t('resultModal.halfLeft')
-                              : t('resultModal.halfRight')}
-                          </div>
-                          {isServingSide && (
-                            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
-                              {t('court.servingUpper')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {sidePlayers.map((player) => {
-                            const isServer = player.id === serviceInfo.serverId;
-                            return (
-                              <button
-                                key={player.id}
-                                type="button"
-                                onClick={() => {
-                                  handleSpecialSubViewLog('Umpire Call', {
-                                    rulingId: selectedUmpireRuling.id,
-                                    player,
-                                    awardsFaultPoint:
-                                      selectedUmpireRuling.awardsFaultPoint,
-                                    endsMatchReason:
-                                      selectedUmpireRuling.endsMatchReason,
-                                  });
-                                }}
-                                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-[#061814] px-3 py-2 text-left transition-colors ${
-                                  isServer
-                                    ? 'border-amber-500/60 hover:border-amber-400'
-                                    : side === 'A'
-                                      ? 'border-emerald-700/70 hover:border-emerald-400'
-                                      : 'border-emerald-800/70 hover:border-amber-400'
-                                }`}
-                              >
-                                <span className="min-w-0">
-                                  <span className="flex items-center gap-1.5 truncate text-xs font-bold text-white sm:text-sm">
-                                    {isServer && (
-                                      <span
-                                        className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold leading-none text-amber-300"
-                                        title={t('court.servingUpper')}
-                                      >
-                                        {t('resultModal.serverTag')}
-                                      </span>
-                                    )}
-                                    <span className="truncate">
-                                      {player.name}
-                                    </span>
-                                  </span>
-                                  {player.club && (
-                                    <span className="block truncate text-[10px] text-emerald-100/60">
-                                      {player.club}
-                                    </span>
-                                  )}
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-bold text-white sm:text-sm">
+                                {player.name}
+                              </span>
+                              {player.club && (
+                                <span className="block truncate text-[10px] text-emerald-100/60">
+                                  {player.club}
                                 </span>
-                                <UserCheck
-                                  className={`h-4 w-4 shrink-0 ${
-                                    isServer
-                                      ? 'text-amber-400'
-                                      : side === 'A'
-                                        ? 'text-emerald-400'
-                                        : 'text-emerald-200/70'
-                                  }`}
-                                />
-                              </button>
-                            );
-                          })}
-                        </div>
+                              )}
+                            </span>
+                            <UserCheck
+                              className={`h-4 w-4 shrink-0 ${
+                                side === 'A'
+                                  ? 'text-emerald-400'
+                                  : 'text-amber-400'
+                              }`}
+                            />
+                          </button>
+                        ))}
                       </div>
-                    );
-                  });
-                })()}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1223,22 +1046,19 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const meta: PauseEventMeta = {
-                      kind: 'cleaning',
-                      seconds: cleaningSeconds || pauseSeconds,
-                    };
+                  onClick={() =>
                     onLogPauseEvent(
                       'Cleaning',
-                      formatPauseEventMetaEnglish(meta),
+                      t('pauseModal.cleaningLogDetail', {
+                        seconds: cleaningSeconds || pauseSeconds,
+                      }),
                       (cleaningSeconds || pauseSeconds) * 1000,
                       {
                         reasons: ['Cleaning'],
-                        meta,
                         closePauseMenu: true,
                       }
-                    );
-                  }}
+                    )
+                  }
                   className="min-h-[44px] rounded-xl bg-emerald-500 text-sm font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   {t('pauseModal.logAndResume')}
@@ -1266,23 +1086,20 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const meta: PauseEventMeta = {
-                      kind: 'shuttle',
-                      shuttleNumber: matchState.shuttlesUsed + 1,
-                    };
+                  onClick={() =>
                     onLogPauseEvent(
                       'Shuttle Change',
-                      formatPauseEventMetaEnglish(meta),
+                      t('pauseModal.shuttleLogDetail', {
+                        count: matchState.shuttlesUsed + 1,
+                      }),
                       pauseDurationMs,
                       {
                         reasons: ['Shuttle Change'],
-                        meta,
                         incrementShuttle: true,
                         closePauseMenu: true,
                       }
-                    );
-                  }}
+                    )
+                  }
                   className="min-h-[44px] rounded-xl bg-emerald-500 text-sm font-bold text-slate-950 hover:bg-emerald-400"
                 >
                   {t('pauseModal.plusOneShuttle')}
@@ -1301,42 +1118,24 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 {t('pauseModal.videoPrompt')}
               </p>
               <div className="grid grid-cols-1 gap-2">
-                {videoVerdicts.map((verdict, verdictIndex) => (
+                {videoVerdicts.map((verdict) => (
                   <button
-                    key={verdictIndex}
+                    key={verdict}
                     type="button"
                     onClick={() =>
-                      handleSpecialSubViewLog('Video Call', {
-                        videoVerdictIndex: verdictIndex,
-                        videoSeconds,
-                      })
+                      handleSpecialSubViewLog(
+                        'Video Call',
+                        t('pauseModal.videoLogDetail', {
+                          verdict,
+                          seconds: videoSeconds,
+                        })
+                      )
                     }
                     className="min-h-[44px] rounded-xl border border-emerald-800/70 bg-[#061814] px-4 text-sm font-semibold text-white hover:border-purple-400/70"
                   >
                     {verdict}
                   </button>
                 ))}
-              </div>
-            </div>
-          )}
-
-          {/* End Match Confirmation Subview */}
-          {subView === 'endMatchConfirm' && (
-            <div className="space-y-4 py-3 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                <AlertTriangle className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-medium text-emerald-100/90 leading-relaxed px-2">
-                {t('pauseModal.endMatchConfirmPrompt')}
-              </p>
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={onEndMatchToSetup}
-                  className="min-h-[44px] w-full rounded-xl bg-rose-600 text-sm font-bold text-white hover:bg-rose-500 shadow-lg"
-                >
-                  {t('pauseModal.endMatch')}
-                </button>
               </div>
             </div>
           )}
@@ -1359,7 +1158,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
 
-        {(subView === 'umpire' || subView === 'video' || subView === 'endMatchConfirm') && (
+        {(subView === 'umpire' || subView === 'video') && (
           <div className="shrink-0 border-t border-emerald-900/75 bg-[#091E19] px-4 py-2.5 sm:px-5 sm:py-3">
             <button
               type="button"
@@ -1377,13 +1176,6 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
       </div>
-      <HelpModal
-        isOpen={isHelpOpen}
-        onClose={() => setIsHelpOpen(false)}
-        onOpenLanguage={() => setIsLangOpen(true)}
-        isLanguageOpen={isLangOpen}
-      />
-      <LanguageModal isOpen={isLangOpen} onClose={() => setIsLangOpen(false)} />
     </div>
   );
 };

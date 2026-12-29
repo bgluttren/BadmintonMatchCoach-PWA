@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -10,15 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import {
-  GameScore,
-  MatchState,
-  PauseSyncMeta,
-  ServiceBox,
-  Side,
-} from '../types/match';
+import { GameScore, MatchState, ServiceBox, Side } from '../types/match';
 import { getMatchCategoryDisplay, oppositeSide } from '../utils/bwfEngine';
-import { formatPauseEventMetaEnglish } from '../utils/pauseEventText';
 import { RestartSource } from '../utils/storage';
 
 interface RestartSyncModalProps {
@@ -39,7 +32,6 @@ interface RestartSyncModalProps {
     teamABoxes: { right: string; left: string };
     teamBBoxes: { right: string; left: string };
     detailSummary: string;
-    syncMeta?: PauseSyncMeta;
     note?: string;
     toastTypeLabel?: string;
   }) => void;
@@ -79,21 +71,10 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
     () => ({ ...matchState.teamBBoxes })
   );
   const [note, setNote] = useState('');
-  const draftScoresRef = useRef<Record<number, { scoreA: number; scoreB: number }>>({});
 
   // Reset local draft whenever the modal opens or matchState identity/version updates
   useEffect(() => {
     if (!isOpen) return;
-    const initialDrafts: Record<number, { scoreA: number; scoreB: number }> = {};
-    matchState.completedGames.forEach((g) => {
-      initialDrafts[g.gameNumber] = { scoreA: g.scoreA, scoreB: g.scoreB };
-    });
-    initialDrafts[matchState.currentGame] = {
-      scoreA: matchState.scoreA,
-      scoreB: matchState.scoreB,
-    };
-    draftScoresRef.current = initialDrafts;
-
     setCurrentGame(matchState.currentGame);
     setScoreA(matchState.scoreA);
     setScoreB(matchState.scoreB);
@@ -254,46 +235,15 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
   };
 
   const handleSelectGame = (nextGame: number) => {
-    if (nextGame === currentGame) return;
-
-    draftScoresRef.current[currentGame] = { scoreA, scoreB };
-
-    const nextCompleted: GameScore[] = [];
-    for (let gNum = 1; gNum < nextGame; gNum++) {
-      const existing = completedGames.find((g) => g.gameNumber === gNum);
-      if (gNum === currentGame) {
-        if (scoreA > 0 || scoreB > 0) {
-          nextCompleted.push({
-            gameNumber: gNum,
-            scoreA,
-            scoreB,
-            winner: scoreA > scoreB ? 'A' : scoreB > scoreA ? 'B' : null,
-          });
-          continue;
-        }
-        if (existing) {
-          nextCompleted.push(existing);
-          continue;
-        }
-      }
-      if (existing) {
-        nextCompleted.push(existing);
-      } else {
-        const drafted = draftScoresRef.current[gNum];
-        if (drafted && (drafted.scoreA > 0 || drafted.scoreB > 0)) {
-          nextCompleted.push({
-            gameNumber: gNum,
-            scoreA: drafted.scoreA,
-            scoreB: drafted.scoreB,
-            winner:
-              drafted.scoreA > drafted.scoreB
-                ? 'A'
-                : drafted.scoreB > drafted.scoreA
-                  ? 'B'
-                  : null,
-          });
+    setCurrentGame(nextGame);
+    setCompletedGames((prev) => {
+      const nextList: GameScore[] = [];
+      for (let gNum = 1; gNum < nextGame; gNum++) {
+        const found = prev.find((g) => g.gameNumber === gNum);
+        if (found) {
+          nextList.push(found);
         } else {
-          nextCompleted.push({
+          nextList.push({
             gameNumber: gNum,
             scoreA: pointsPerGame,
             scoreB: Math.max(0, pointsPerGame - 4),
@@ -301,20 +251,8 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
           });
         }
       }
-    }
-
-    const existingForNext = completedGames.find((g) => g.gameNumber === nextGame);
-    const draftedForNext = draftScoresRef.current[nextGame];
-    const nextScores = existingForNext
-      ? { scoreA: existingForNext.scoreA, scoreB: existingForNext.scoreB }
-      : draftedForNext
-        ? { scoreA: draftedForNext.scoreA, scoreB: draftedForNext.scoreB }
-        : { scoreA: 0, scoreB: 0 };
-
-    setCompletedGames(nextCompleted);
-    setCurrentGame(nextGame);
-    setScoreA(nextScores.scoreA);
-    setScoreB(nextScores.scoreB);
+      return nextList;
+    });
   };
 
   const handleUpdateCompletedGameScore = (
@@ -323,36 +261,24 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
     delta: number
   ) => {
     setCompletedGames((prev) => {
-      const nextList: GameScore[] = [];
-      for (let gNum = 1; gNum < currentGame; gNum++) {
-        const existing = prev.find((g) => g.gameNumber === gNum);
-        const item: GameScore = existing ?? {
-          gameNumber: gNum,
-          scoreA: pointsPerGame,
-          scoreB: Math.max(0, pointsPerGame - 4),
-          winner: 'A',
-        };
-        if (item.gameNumber !== gameNumber) {
-          nextList.push(item);
-          continue;
-        }
+      const base = [...visibleCompletedGames];
+      return base.map((g) => {
+        if (g.gameNumber !== gameNumber) return g;
         const nextA =
           side === 'A'
-            ? Math.max(0, Math.min(maxPoints, item.scoreA + delta))
-            : item.scoreA;
+            ? Math.max(0, Math.min(maxPoints, g.scoreA + delta))
+            : g.scoreA;
         const nextB =
           side === 'B'
-            ? Math.max(0, Math.min(maxPoints, item.scoreB + delta))
-            : item.scoreB;
-        draftScoresRef.current[gNum] = { scoreA: nextA, scoreB: nextB };
-        nextList.push({
-          ...item,
+            ? Math.max(0, Math.min(maxPoints, g.scoreB + delta))
+            : g.scoreB;
+        return {
+          ...g,
           scoreA: nextA,
           scoreB: nextB,
           winner: nextA > nextB ? 'A' : nextB > nextA ? 'B' : null,
-        });
-      }
-      return nextList;
+        };
+      });
     });
   };
 
@@ -397,32 +323,59 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
   };
 
   const handleApply = () => {
-    const serverPlayer = playerById.get(activeServerId);
-    const sidesSwapped = sideMapping.left !== matchState.sideMapping.left;
+    const parts: string[] = [];
+    if (currentGame !== matchState.currentGame) {
+      parts.push(
+        t('restartModal.logGameTransition', {
+          fromGame: matchState.currentGame,
+          fromScoreA: matchState.scoreA,
+          fromScoreB: matchState.scoreB,
+          toGame: currentGame,
+          toScoreA: scoreA,
+          toScoreB: scoreB,
+        })
+      );
+    } else if (
+      scoreA !== matchState.scoreA ||
+      scoreB !== matchState.scoreB
+    ) {
+      parts.push(
+        t('restartModal.logScoreTransition', {
+          game: currentGame,
+          fromScoreA: matchState.scoreA,
+          fromScoreB: matchState.scoreB,
+          toScoreA: scoreA,
+          toScoreB: scoreB,
+        })
+      );
+    } else {
+      parts.push(
+        t('restartModal.logScorePart', {
+          game: currentGame,
+          scoreA,
+          scoreB,
+        })
+      );
+    }
+
+    if (sideMapping.left !== matchState.sideMapping.left) {
+      parts.push(t('restartModal.logSidesSwapped'));
+    }
+
+    const serverName = playerById.get(activeServerId)?.name;
+    if (serverName) {
+      parts.push(t('restartModal.logServerPart', { player: serverName }));
+    }
+
     const receivingBoxesChanged =
       isDoubles &&
       ((receivingSide === 'A' &&
         teamABoxes.right !== matchState.teamABoxes.right) ||
         (receivingSide === 'B' &&
           teamBBoxes.right !== matchState.teamBBoxes.right));
-
-    const syncMeta: PauseSyncMeta = {
-      fromGame: matchState.currentGame,
-      toGame: currentGame,
-      fromScoreA: matchState.scoreA,
-      fromScoreB: matchState.scoreB,
-      toScoreA: scoreA,
-      toScoreB: scoreB,
-      sidesSwapped: sidesSwapped || undefined,
-      receiversSwapped: receivingBoxesChanged || undefined,
-      serverPlayerId: serverPlayer?.id,
-      serverPlayerName: serverPlayer?.name,
-    };
-
-    const detailSummary = formatPauseEventMetaEnglish({
-      kind: 'sync',
-      sync: syncMeta,
-    });
+    if (receivingBoxesChanged) {
+      parts.push(t('restartModal.logReceiversSwapped'));
+    }
 
     onApplySync({
       currentGame,
@@ -433,9 +386,9 @@ export const RestartSyncModal: React.FC<RestartSyncModalProps> = ({
       servingSide,
       teamABoxes,
       teamBBoxes,
-      detailSummary,
-      syncMeta,
+      detailSummary: parts.join(' · '),
       note: note.trim() || undefined,
+      toastTypeLabel: t('analyseModal.rallyList.pauseReasons.Sync'),
     });
   };
 

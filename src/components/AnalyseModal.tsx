@@ -5,8 +5,6 @@ import {
   Download,
   Eye,
   PauseCircle,
-  Share2,
-  Trophy,
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -36,10 +34,7 @@ import {
   VIEWBOX_X,
   VIEWBOX_Y,
 } from '../utils/bwfEngine';
-import { formatPauseEventDescription } from '../utils/pauseEventText';
-import { requestShareMatch } from '../utils/shareMatch';
 import { exportMatchAsJSON } from '../utils/storage';
-import { RallyLengthCard } from './RallyLengthCard';
 import { RallyPreviewModal } from './RallyPreviewModal';
 import { ScoreHeatGraph } from './ScoreHeatGraph';
 
@@ -65,28 +60,8 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
   matchState,
   onClose,
 }) => {
-  const { t, tList } = useI18n();
-  const playersById = useMemo(
-    () => new Map(matchState.config.players.map((p) => [p.id, p])),
-    [matchState.config.players]
-  );
-  const [filterHitter, setFilterHitter] = useState<string>(() =>
-    matchState.config.players[0]
-      ? `PLAYER:${matchState.config.players[0].id}`
-      : 'SIDE:A'
-  );
-  const validPlayerIds = useMemo(
-    () => new Set(matchState.config.players.map((p) => p.id)),
-    [matchState.config.players]
-  );
-  const defaultHitterFilter = matchState.config.players[0]
-    ? `PLAYER:${matchState.config.players[0].id}`
-    : 'SIDE:A';
-  const effectiveFilterHitter =
-    filterHitter.startsWith('PLAYER:') &&
-    validPlayerIds.has(filterHitter.slice('PLAYER:'.length))
-      ? filterHitter
-      : defaultHitterFilter;
+  const { t } = useI18n();
+  const [filterHitter, setFilterHitter] = useState<string>('ALL');
   const [mapGameFilter, setMapGameFilter] = useState<'ALL' | number>('ALL');
   const [shotModifierFilter, setShotModifierFilter] = useState<
     'ALL' | 'STANDARD' | 'BACKHAND' | 'DECEPTION'
@@ -139,11 +114,12 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
     };
 
     const matchesHitter = (r: RallyRecord): boolean => {
+      if (filterHitter === 'ALL') return true;
       const finisher = getRallyFinisher(r);
-      if (effectiveFilterHitter === 'SIDE:A') return finisher.side === 'A';
-      if (effectiveFilterHitter === 'SIDE:B') return finisher.side === 'B';
-      if (effectiveFilterHitter.startsWith('PLAYER:')) {
-        const targetId = effectiveFilterHitter.slice('PLAYER:'.length);
+      if (filterHitter === 'SIDE:A') return finisher.side === 'A';
+      if (filterHitter === 'SIDE:B') return finisher.side === 'B';
+      if (filterHitter.startsWith('PLAYER:')) {
+        const targetId = filterHitter.slice('PLAYER:'.length);
         if (finisher.playerId) return finisher.playerId === targetId;
         const targetPlayer = matchState.config.players.find(
           (pl) => pl.id === targetId
@@ -286,7 +262,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
       shotTypeCounts,
       outcomeCounts,
     };
-  }, [matchState, effectiveFilterHitter, effectiveMapGameFilter]);
+  }, [matchState, filterHitter, effectiveMapGameFilter]);
 
   if (!isOpen) return null;
 
@@ -573,17 +549,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => requestShareMatch(matchState)}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-800/70 bg-[#0B241E] px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-950"
-              aria-label={t('common.shareMatch')}
-              title={t('common.shareMatch')}
-            >
-              <Share2 className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">{t('common.shareMatch')}</span>
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => exportMatchAsJSON(matchState)}
@@ -605,198 +571,6 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="setup-scroll-surface flex-1 overflow-y-auto p-5 space-y-6">
-          {/* Set Progression & Players Scoreboard (Top) */}
-          {(() => {
-            const sideAPlayers = matchState.config.players.filter(
-              (p) => p.side === 'A'
-            );
-            const sideBPlayers = matchState.config.players.filter(
-              (p) => p.side === 'B'
-            );
-            const showCurrentGame =
-              !matchState.matchWinner || Boolean(matchState.termination);
-            const setColumns: Array<{
-              key: string;
-              label: string;
-              scoreA: number;
-              scoreB: number;
-              winner: Side | null;
-              isCurrent: boolean;
-            }> = [
-              ...matchState.completedGames.map((g) => ({
-                key: `g_${g.gameNumber}`,
-                label: `G${g.gameNumber}`,
-                scoreA: g.scoreA,
-                scoreB: g.scoreB,
-                winner: g.winner,
-                isCurrent: false,
-              })),
-              ...(showCurrentGame
-                ? [
-                    {
-                      key: `g_curr_${matchState.currentGame}`,
-                      label: `G${matchState.currentGame}`,
-                      scoreA: matchState.scoreA,
-                      scoreB: matchState.scoreB,
-                      winner: null,
-                      isCurrent: true,
-                    },
-                  ]
-                : []),
-            ];
-
-            return (
-              <div className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-white">
-                      {t('analyseModal.setProgressionTitle')}
-                    </h3>
-                    {!matchState.matchWinner && (
-                      <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                        {t('common.live')}
-                      </span>
-                    )}
-                  </div>
-                  {matchState.termination && (
-                    <span className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-200">
-                      {t(
-                        `completeModal.terminationReasons.${matchState.termination.reason}`,
-                        { player: matchState.termination.playerName }
-                      )}
-                    </span>
-                  )}
-                </div>
-
-                <div className="overflow-x-auto">
-                  <div className="min-w-full space-y-1.5">
-                    {/* Column Headers */}
-                    <div className="flex items-center gap-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-emerald-100/55">
-                      <span className="min-w-0 flex-1">
-                        {t('setup.section3Title').replace(/^\d+\.\s*/, '')}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {setColumns.map((col) => (
-                          <span
-                            key={col.key}
-                            className={`w-9 text-center font-mono ${
-                              col.isCurrent && !matchState.matchWinner
-                                ? 'text-emerald-300'
-                                : ''
-                            }`}
-                          >
-                            {col.label}
-                          </span>
-                        ))}
-                        <span className="ml-1 w-9 border-l border-emerald-900/70 pl-2 text-center">
-                          {t('common.games')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Side A Row */}
-                    <div
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
-                        matchState.matchWinner === 'A'
-                          ? 'border-emerald-500/50 bg-[#061814]'
-                          : 'border-emerald-900/60 bg-[#061814]'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" />
-                        <span className="min-w-0 text-xs font-bold leading-snug text-emerald-200 sm:text-sm">
-                          {sideAPlayers.map((p) => p.name).join(' / ') || sideALabel}
-                        </span>
-                        {matchState.matchWinner === 'A' && (
-                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-sm tabular-nums">
-                        {setColumns.map((col) => {
-                          const wonSet =
-                            col.winner === 'A' ||
-                            (!col.isCurrent && col.scoreA > col.scoreB);
-                          return (
-                            <span
-                              key={col.key}
-                              className={`flex h-8 w-9 items-center justify-center rounded-lg border text-center ${
-                                col.isCurrent && !matchState.matchWinner
-                                  ? 'border-emerald-500/45 bg-emerald-500/10 font-bold text-emerald-200'
-                                  : wonSet
-                                    ? 'border-emerald-700/60 bg-emerald-500/15 font-extrabold text-emerald-300'
-                                    : 'border-emerald-950 bg-[#071D18] font-medium text-emerald-100/55'
-                              }`}
-                            >
-                              {col.scoreA}
-                            </span>
-                          );
-                        })}
-                        <span
-                          className={`ml-1 flex h-8 w-9 items-center justify-center border-l border-emerald-900/70 pl-2 font-extrabold ${
-                            matchState.matchWinner === 'A'
-                              ? 'text-emerald-300'
-                              : 'text-white'
-                          }`}
-                        >
-                          {matchState.gamesWonA}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Side B Row */}
-                    <div
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
-                        matchState.matchWinner === 'B'
-                          ? 'border-amber-400/50 bg-[#061814]'
-                          : 'border-emerald-900/60 bg-[#061814]'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400" />
-                        <span className="min-w-0 text-xs font-bold leading-snug text-amber-200 sm:text-sm">
-                          {sideBPlayers.map((p) => p.name).join(' / ') || sideBLabel}
-                        </span>
-                        {matchState.matchWinner === 'B' && (
-                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-sm tabular-nums">
-                        {setColumns.map((col) => {
-                          const wonSet =
-                            col.winner === 'B' ||
-                            (!col.isCurrent && col.scoreB > col.scoreA);
-                          return (
-                            <span
-                              key={col.key}
-                              className={`flex h-8 w-9 items-center justify-center rounded-lg border text-center ${
-                                col.isCurrent && !matchState.matchWinner
-                                  ? 'border-amber-400/45 bg-amber-400/10 font-bold text-amber-200'
-                                  : wonSet
-                                    ? 'border-amber-500/50 bg-amber-400/15 font-extrabold text-amber-300'
-                                    : 'border-emerald-950 bg-[#071D18] font-medium text-emerald-100/55'
-                              }`}
-                            >
-                              {col.scoreB}
-                            </span>
-                          );
-                        })}
-                        <span
-                          className={`ml-1 flex h-8 w-9 items-center justify-center border-l border-emerald-900/70 pl-2 font-extrabold ${
-                            matchState.matchWinner === 'B'
-                              ? 'text-amber-300'
-                              : 'text-white'
-                          }`}
-                        >
-                          {matchState.gamesWonB}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
           {/* Top KPI Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-2xl border border-emerald-900/70 bg-[#0B241E] p-3.5">
@@ -879,41 +653,115 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 )}
               </div>
 
-              {/* Filter Controls: Single Player Selector */}
+              {/* Filter Controls: Who Hit the Last Shot + Outcome */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex flex-wrap rounded-lg bg-[#061814] p-0.5 border border-emerald-900/70">
-                    {matchState.config.players.map((p) => {
-                      const key = `PLAYER:${p.id}`;
-                      const active = effectiveFilterHitter === key;
-                      return (
+                    <button
+                      type="button"
+                      onClick={() => setFilterHitter('ALL')}
+                      className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
+                        filterHitter === 'ALL'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-emerald-100/70 hover:text-white'
+                      }`}
+                    >
+                      {t('analyseModal.allPlayersShots')}
+                    </button>
+
+                    {matchState.config.matchClass === 'singles' ? (
+                      matchState.config.players.map((p) => {
+                        const key = `PLAYER:${p.id}`;
+                        const active = filterHitter === key;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setFilterHitter(key)}
+                            className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
+                              active
+                                ? p.side === 'A'
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'bg-amber-400 text-slate-950'
+                                : 'text-emerald-100/75 hover:text-white'
+                            }`}
+                          >
+                            {p.name}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <>
                         <button
-                          key={p.id}
                           type="button"
-                          onClick={() => setFilterHitter(key)}
-                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold transition-colors ${
-                            active
-                              ? p.side === 'A'
-                                ? 'bg-emerald-500 text-slate-950'
-                                : 'bg-amber-400 text-slate-950'
+                          onClick={() => setFilterHitter('SIDE:A')}
+                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
+                            filterHitter === 'SIDE:A'
+                              ? 'bg-emerald-500 text-slate-950'
                               : 'text-emerald-100/75 hover:text-white'
                           }`}
                         >
-                          {p.name}
+                          {sideALabel}
                         </button>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          onClick={() => setFilterHitter('SIDE:B')}
+                          className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
+                            filterHitter === 'SIDE:B'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'text-emerald-100/75 hover:text-white'
+                          }`}
+                        >
+                          {sideBLabel}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                <div className="text-[11px] font-medium text-emerald-200/85">
-                  {t('analyseModal.shotsByPlayer', {
-                    name:
-                      playerNameById.get(
-                        effectiveFilterHitter.slice('PLAYER:'.length)
-                      ) ?? '',
-                  })}
-                </div>
+                {/* Individual Player Selector for Doubles */}
+                {matchState.config.matchClass === 'doubles' &&
+                  matchState.config.players.length > 2 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {matchState.config.players.map((p) => {
+                        const key = `PLAYER:${p.id}`;
+                        const active = filterHitter === key;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() =>
+                              setFilterHitter(active ? 'ALL' : key)
+                            }
+                            className={`min-h-[28px] rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+                              active
+                                ? p.side === 'A'
+                                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
+                                  : 'border-amber-400 bg-amber-400/25 text-amber-100'
+                                : 'border-emerald-900/70 bg-[#061814] text-emerald-100/70 hover:text-white'
+                            }`}
+                          >
+                            {p.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                {filterHitter !== 'ALL' && (
+                  <div className="text-[11px] font-medium text-emerald-200/85">
+                    {t('analyseModal.shotsByPlayer', {
+                      name:
+                        filterHitter === 'SIDE:A'
+                          ? sideALabel
+                          : filterHitter === 'SIDE:B'
+                            ? sideBLabel
+                            : (playerNameById.get(
+                                filterHitter.slice('PLAYER:'.length)
+                              ) ?? ''),
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* SVG Mini Analysis Court (always mirrors initial setup sides) */}
@@ -926,19 +774,25 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 const rightHalfLabel =
                   rightHalfSide === 'A' ? sideALabel : sideBLabel;
 
-                const selectedPlayerObj = effectiveFilterHitter.startsWith(
-                  'PLAYER:'
-                )
+                const selectedPlayerObj = filterHitter.startsWith('PLAYER:')
                   ? matchState.config.players.find(
-                      (p) =>
-                        p.id === effectiveFilterHitter.slice('PLAYER:'.length)
+                      (p) => p.id === filterHitter.slice('PLAYER:'.length)
                     )
                   : undefined;
 
                 const selectedHitterSide: Side | null =
-                  selectedPlayerObj?.side ?? null;
+                  filterHitter === 'SIDE:A'
+                    ? 'A'
+                    : filterHitter === 'SIDE:B'
+                      ? 'B'
+                      : (selectedPlayerObj?.side ?? null);
 
-                const selectedHitterLabel = selectedPlayerObj?.name ?? '';
+                const selectedHitterLabel =
+                  filterHitter === 'SIDE:A'
+                    ? sideALabel
+                    : filterHitter === 'SIDE:B'
+                      ? sideBLabel
+                      : (selectedPlayerObj?.name ?? '');
 
                 const leftSelected =
                   selectedHitterSide === null ||
@@ -952,9 +806,12 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                 const rightColor =
                   rightHalfSide === 'A' ? '#6EE7B7' : '#FCD34D';
 
-                const activeMapSummaryBase = t('analyseModal.shotsByPlayer', {
-                  name: selectedHitterLabel,
-                });
+                const activeMapSummaryBase =
+                  filterHitter === 'ALL'
+                    ? t('analyseModal.allPlayersShots')
+                    : t('analyseModal.shotsByPlayer', {
+                        name: selectedHitterLabel,
+                      });
                 const activeMapSummary =
                   effectiveMapGameFilter === 'ALL'
                     ? activeMapSummaryBase
@@ -1300,6 +1157,13 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                     {t('resultModal.outcomes.FAULT.label')} (
                     {stats.filteredOutcomeCounts.FAULT})
                   </span>
+                  {filterHitter === 'ALL' && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
+                      {t('resultModal.outcomes.LET.label')} (
+                      {stats.filteredOutcomeCounts.LET})
+                    </span>
+                  )}
                 </div>
                 <span className="text-[11px] font-medium text-emerald-100/65">
                   {t('analyseModal.originToLandingLegend')}
@@ -1446,21 +1310,12 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                           isSubRow ? 'text-[11px]' : 'text-[11px] sm:text-xs'
                         }`}
                       >
-                        <span className={countColor}>
-                          {count > 0 ? count : ''}
-                        </span>
+                        <span className={countColor}>{count}</span>
                         <span className="w-[3.35rem] sm:w-[3.95rem] shrink-0 text-right text-[10px] text-emerald-100/65">
-                          {won > 0 || err > 0 ? (
+                          {count > 0 ? (
                             <>
-                              (
-                              {won > 0 && (
-                                <span className="text-emerald-300">{won}✓</span>
-                              )}
-                              {won > 0 && err > 0 && '/'}
-                              {err > 0 && (
-                                <span className="text-rose-300">{err}✗</span>
-                              )}
-                              )
+                              (<span className="text-emerald-300">{won}✓</span>/
+                              <span className="text-rose-300">{err}✗</span>)
                             </>
                           ) : null}
                         </span>
@@ -1483,7 +1338,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                               : 'font-semibold text-slate-200'
                           }`}
                         >
-                          {total > 0 ? total : ''}
+                          {total}
                         </span>
                       </div>
                       <div className="px-2">
@@ -1528,7 +1383,7 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                                   true
                                 )}
                                 <span className="border-l border-emerald-900/45 pl-1 sm:pl-1.5 text-right font-mono tabular-nums font-medium text-emerald-100/75">
-                                  {subTot > 0 ? subTot : ''}
+                                  {subTot}
                                 </span>
                               </div>
                             );
@@ -1539,19 +1394,62 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                   );
                 })}
               </div>
+
+              {/* Game-by-Game Scoreboard */}
+              <div className="border-t border-emerald-900/70 pt-4">
+                <h4 className="text-xs font-bold text-emerald-200">
+                  {t('analyseModal.setProgressionTitle')}
+                </h4>
+                <div className="mt-2 space-y-1.5 text-xs tabular-nums">
+                  {matchState.completedGames.map((g) => (
+                    <div
+                      key={g.gameNumber}
+                      className="flex items-center justify-between rounded-lg bg-[#061814] px-3 py-2"
+                    >
+                      <span className="text-emerald-100/75">
+                        {t('analyseModal.gameLabel', { game: g.gameNumber })}
+                      </span>
+                      <span className="font-mono font-bold">
+                        <span className="text-emerald-300">{g.scoreA}</span>{' '}
+                        <span className="text-emerald-100/45">–</span>{' '}
+                        <span className="text-amber-300">{g.scoreB}</span>
+                      </span>
+                    </div>
+                  ))}
+                  {(!matchState.matchWinner || matchState.termination) && (
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-700/60 bg-[#061814] px-3 py-2">
+                      <span className="text-emerald-300 font-semibold">
+                        {t('analyseModal.gameLabel', {
+                          game: matchState.currentGame,
+                        })}{' '}
+                        {!matchState.matchWinner && t('analyseModal.liveSuffix')}
+                      </span>
+                      <span className="font-mono font-bold">
+                        <span className="text-emerald-300">
+                          {matchState.scoreA}
+                        </span>{' '}
+                        <span className="text-emerald-100/45">–</span>{' '}
+                        <span className="text-amber-300">
+                          {matchState.scoreB}
+                        </span>
+                      </span>
+                    </div>
+                  )}
+                  {matchState.termination && (
+                    <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200">
+                      {t(
+                        `completeModal.terminationReasons.${matchState.termination.reason}`,
+                        { player: matchState.termination.playerName }
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Score Momentum & Heat Graph */}
           <ScoreHeatGraph
-            matchState={matchState}
-            sideALabel={sideALabel}
-            sideBLabel={sideBLabel}
-            onPreviewRally={(rally) => setPreviewRally(rally)}
-          />
-
-          {/* Points Won by Rally Length (shot count) */}
-          <RallyLengthCard
             matchState={matchState}
             sideALabel={sideALabel}
             sideBLabel={sideBLabel}
@@ -1727,12 +1625,20 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                           const { pause } = entry;
                           const isSyncEvent = pause.type === 'Sync';
                           const reasons = getPauseReasonsList(pause);
-                          const descriptionText = formatPauseEventDescription(
-                            pause,
-                            t,
-                            tList,
-                            playersById
-                          );
+                          const primaryDetail =
+                            isSyncEvent ||
+                            pause.type === 'Interval' ||
+                            reasons.includes('Interval') ||
+                            pause.type === 'Umpire Call' ||
+                            pause.type === 'Video Call'
+                              ? pause.detail
+                              : '';
+                          const descriptionText = [
+                            primaryDetail,
+                            pause.note?.trim() || '',
+                          ]
+                            .filter(Boolean)
+                            .join(' — ') || pause.detail;
 
                           return (
                             <tr
@@ -1973,12 +1879,20 @@ export const AnalyseModal: React.FC<AnalyseModalProps> = ({
                       const { pause } = entry;
                       const isSyncEvent = pause.type === 'Sync';
                       const reasons = getPauseReasonsList(pause);
-                      const descriptionText = formatPauseEventDescription(
-                        pause,
-                        t,
-                        tList,
-                        playersById
-                      );
+                      const primaryDetail =
+                        isSyncEvent ||
+                        pause.type === 'Interval' ||
+                        reasons.includes('Interval') ||
+                        pause.type === 'Umpire Call' ||
+                        pause.type === 'Video Call'
+                          ? pause.detail
+                          : '';
+                      const descriptionText = [
+                        primaryDetail,
+                        pause.note?.trim() || '',
+                      ]
+                        .filter(Boolean)
+                        .join(' — ') || pause.detail;
 
                       return (
                         <div

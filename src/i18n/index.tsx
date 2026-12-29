@@ -6,7 +6,6 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { BUILTIN_METAS, BUILTIN_PACKS } from './builtin';
 import { en } from './en';
 
 const ACTIVE_LANG_KEY = 'badminton_match_coach_lang_active_v1';
@@ -49,19 +48,16 @@ interface I18nContextValue {
   downloadEnglishTemplate: () => void;
 }
 
-function resolveSiteLocaleUrl(url: string): string {
-  return url.startsWith('/locales/')
-    ? `${import.meta.env.BASE_URL}${url.slice(1)}`
-    : url;
-}
+const BUILTIN_EN_META: LanguagePackMeta = {
+  code: 'en',
+  name: 'English',
+  nativeName: 'English',
+  url: '/locales/en.json',
+};
 
 function readActiveLangCode(): string {
   try {
-    const stored = localStorage.getItem(ACTIVE_LANG_KEY);
-    if (stored && BUILTIN_PACKS[stored.toLowerCase()]) {
-      return stored.toLowerCase();
-    }
-    return stored || 'en';
+    return localStorage.getItem(ACTIVE_LANG_KEY) || 'en';
   } catch {
     return 'en';
   }
@@ -91,13 +87,11 @@ function writeCachedPacks(packs: Record<string, StoredLanguagePack>): void {
 function readCachedManifest(): LanguagePackMeta[] {
   try {
     const raw = localStorage.getItem(SITE_MANIFEST_KEY);
-    if (!raw) return BUILTIN_METAS;
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as LanguagePackMeta[];
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : BUILTIN_METAS;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return BUILTIN_METAS;
+    return [];
   }
 }
 
@@ -192,45 +186,38 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshManifest = useCallback(async (): Promise<LanguagePackMeta[]> => {
     try {
-      const res = await fetch(resolveSiteLocaleUrl('/locales/manifest.json'), {
-        cache: 'no-store',
-      });
-      if (!res.ok) return manifestLanguages;
+      const res = await fetch('/locales/manifest.json', { cache: 'no-store' });
+      if (!res.ok) return [];
       const json = (await res.json()) as ManifestResponse;
       if (Array.isArray(json.languages)) {
         const cleaned = json.languages.filter(
           (l) => l && typeof l.code === 'string' && typeof l.name === 'string'
         );
-        if (cleaned.length > 0) {
-          setManifestLanguages(cleaned);
-          writeCachedManifest(cleaned);
-          return cleaned;
-        }
+        setManifestLanguages(cleaned);
+        writeCachedManifest(cleaned);
+        return cleaned;
       }
     } catch {
-      // Offline fallback
+      // Offline or no manifest hosted — keep cached manifest
     }
-    return manifestLanguages;
-  }, [manifestLanguages]);
+    return [];
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang || 'en';
   }, [lang]);
 
   const activeDictionary = useMemo<Record<string, unknown>>(() => {
-    if (BUILTIN_PACKS[lang]) {
-      return BUILTIN_PACKS[lang];
-    }
+    if (lang === 'en') return en as unknown as Record<string, unknown>;
     return (
       cachedPacks[lang]?.dictionary ??
-      BUILTIN_PACKS.en ??
       (en as unknown as Record<string, unknown>)
     );
   }, [lang, cachedPacks]);
 
   const availableLanguages = useMemo<LanguagePackMeta[]>(() => {
     const map = new Map<string, LanguagePackMeta>();
-    BUILTIN_METAS.forEach((m) => map.set(m.code, m));
+    map.set('en', BUILTIN_EN_META);
     manifestLanguages.forEach((m) => {
       const code = m.code.toLowerCase();
       map.set(code, { ...m, code });
@@ -247,12 +234,12 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
     return (
       availableLanguages.find((l) => l.code === lang) ??
       cachedPacks[lang]?.meta ??
-      BUILTIN_METAS[0]
+      BUILTIN_EN_META
     );
   }, [availableLanguages, cachedPacks, lang]);
 
   const cachedCodes = useMemo(
-    () => ['en', 'sv', ...Object.keys(cachedPacks)],
+    () => ['en', ...Object.keys(cachedPacks)],
     [cachedPacks]
   );
 
@@ -260,15 +247,6 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
     (meta: LanguagePackMeta, dictionary: Record<string, unknown>) => {
       const normalizedCode = meta.code.toLowerCase();
       const nextMeta = { ...meta, code: normalizedCode };
-      if (BUILTIN_PACKS[normalizedCode]) {
-        setLang(normalizedCode);
-        try {
-          localStorage.setItem(ACTIVE_LANG_KEY, normalizedCode);
-        } catch {
-          // Ignore
-        }
-        return;
-      }
       setCachedPacks((prev) => {
         const updated = {
           ...prev,
@@ -326,18 +304,42 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
     [activatePack]
   );
 
-  // On mount, refresh manifest in background without blocking offline usage
+  // On mount, refresh manifest and fetch the latest active non-English pack if online
   useEffect(() => {
-    void refreshManifest();
-  }, [refreshManifest]);
+    let cancelled = false;
+    void refreshManifest().then((list) => {
+      if (cancelled) return;
+      const initialCode = readActiveLangCode().toLowerCase();
+      if (!initialCode || initialCode === 'en') return;
+      const existingPack = readCachedPacks()[initialCode];
+      const meta =
+        list.find((l) => l.code.toLowerCase() === initialCode) ??
+        existingPack?.meta;
+      const targetUrl = meta?.url ?? `/locales/${initialCode}.json`;
+      if (!targetUrl.startsWith('http') && !targetUrl.startsWith('/')) return;
+
+      void fetch(targetUrl, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (!cancelled && isValidDictionary(json)) {
+            const finalMeta = meta ?? inferMetaFromPayload(json, initialCode);
+            activatePack({ ...finalMeta, url: targetUrl }, json);
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activatePack, refreshManifest]);
 
   const selectLanguage = useCallback(
     async (code: string): Promise<{ ok: boolean; error?: string }> => {
       const normalized = code.toLowerCase();
-      if (BUILTIN_PACKS[normalized]) {
-        setLang(normalized);
+      if (normalized === 'en') {
+        setLang('en');
         try {
-          localStorage.setItem(ACTIVE_LANG_KEY, normalized);
+          localStorage.setItem(ACTIVE_LANG_KEY, 'en');
         } catch {
           // Ignore
         }
@@ -347,9 +349,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
       const existing = cachedPacks[normalized];
       const meta =
         availableLanguages.find((l) => l.code === normalized) ?? existing?.meta;
-      const targetUrl = resolveSiteLocaleUrl(
-        meta?.url ?? `/locales/${normalized}.json`
-      );
+      const targetUrl = meta?.url ?? `/locales/${normalized}.json`;
 
       if (navigator.onLine && targetUrl) {
         const result = await loadLanguageFromUrl(targetUrl, meta);
@@ -371,62 +371,62 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
         return { ok: true };
       }
 
-      return { ok: false, error: 'not_found' };
+      const result = await loadLanguageFromUrl(targetUrl, meta);
+      return { ok: result.ok, error: result.error };
     },
-    [cachedPacks, availableLanguages, loadLanguageFromUrl]
+    [availableLanguages, cachedPacks, loadLanguageFromUrl]
   );
 
   const importLanguageFromFile = useCallback(
     async (
       file: File
     ): Promise<{ ok: boolean; meta?: LanguagePackMeta; error?: string }> => {
+      setIsLoadingLang(true);
       try {
         const text = await file.text();
         const json: unknown = JSON.parse(text);
         if (!isValidDictionary(json)) {
-          return { ok: false, error: 'invalid_format' };
+          return { ok: false, error: 'invalid' };
         }
-        const inferred = inferMetaFromPayload(
-          json as Record<string, unknown>,
-          inferCodeFromPath(file.name)
-        );
-        activatePack(inferred, json as Record<string, unknown>);
-        return { ok: true, meta: inferred };
+        const meta = inferMetaFromPayload(json, inferCodeFromPath(file.name));
+        activatePack(meta, json);
+        return { ok: true, meta };
       } catch {
-        return { ok: false, error: 'parse_failed' };
+        return { ok: false, error: 'invalid' };
+      } finally {
+        setIsLoadingLang(false);
       }
     },
     [activatePack]
   );
 
   const downloadEnglishTemplate = useCallback(() => {
-    try {
-      const dataStr =
-        'data:text/json;charset=utf-8,' +
-        encodeURIComponent(JSON.stringify(en, null, 2));
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute('href', dataStr);
-      downloadAnchor.setAttribute('download', 'badminton_match_coach_en.json');
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-    } catch {
-      // Ignore
-    }
+    const payload = {
+      _meta: BUILTIN_EN_META,
+      ...en,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'en.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }, []);
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {
-      const val = getNestedValue(activeDictionary, key);
-      if (typeof val === 'string') {
-        return interpolate(val, params);
+      const fromActive = getNestedValue(activeDictionary, key);
+      if (typeof fromActive === 'string') {
+        return interpolate(fromActive, params);
       }
-      const fallbackVal = getNestedValue(
-        BUILTIN_PACKS.en ?? en,
-        key
-      );
-      if (typeof fallbackVal === 'string') {
-        return interpolate(fallbackVal, params);
+      const fromEn = getNestedValue(en, key);
+      if (typeof fromEn === 'string') {
+        return interpolate(fromEn, params);
       }
       return key;
     },
@@ -435,25 +435,26 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const tList = useCallback(
     (key: string): string[] => {
-      const val = getNestedValue(activeDictionary, key);
-      if (Array.isArray(val)) {
-        return val.map((item) => (typeof item === 'string' ? item : String(item)));
+      const fromActive = getNestedValue(activeDictionary, key);
+      if (
+        Array.isArray(fromActive) &&
+        fromActive.every((item) => typeof item === 'string')
+      ) {
+        return fromActive as string[];
       }
-      const fallbackVal = getNestedValue(
-        BUILTIN_PACKS.en ?? en,
-        key
-      );
-      if (Array.isArray(fallbackVal)) {
-        return fallbackVal.map((item) =>
-          typeof item === 'string' ? item : String(item)
-        );
+      const fromEn = getNestedValue(en, key);
+      if (
+        Array.isArray(fromEn) &&
+        fromEn.every((item) => typeof item === 'string')
+      ) {
+        return fromEn as string[];
       }
       return [];
     },
     [activeDictionary]
   );
 
-  const value = useMemo(
+  const value = useMemo<I18nContextValue>(
     () => ({
       lang,
       activeMeta,
@@ -484,16 +485,13 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({
     ]
   );
 
-    return (
-      <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
-    );
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 };
 
 export function useI18n(): I18nContextValue {
-  const context = useContext(I18nContext);
-  if (!context) {
-    throw new Error('useI18n must be used-within an I18nProvider');
+  const ctx = useContext(I18nContext);
+  if (!ctx) {
+    throw new Error('useI18n must be used within an I18nProvider');
   }
-  (window as unknown as { __I18N__?: unknown }).__I18N__ = context;
-  return context;
+  return ctx;
 }
